@@ -46,13 +46,25 @@ int main() {
         assert(trace.step(2,"minecraft:gravel",true,true,false,true,true)==SandStep::discard);
         assert(trace.step(2,trace.seed=='r'?"minecraft:sand":"minecraft:red_sand",true,true,false,true,true)==SandStep::discard);
     }
+    for(int from=-1;from<=3;++from)for(int to=-1;to<=3;++to)
+        assert(rideDimensions(from,to)==((from==0 && (to==1 || to==2)) || (to==0 && (from==1 || from==2))));
+    assert(exitTicked(72742,72741) && exitTicked(72742,72742));
+    assert(!exitTicked(72842,72835) && !exitTicked(5,0) && !exitTicked(5,6));
     std::string portal;
-    assert(!queueEndSand(portal,false));
+    assert(!queueEndSand(portal,false) && !queueEndSand(portal,true,true) && portal.empty());
     activeFeatures.fetch_or(bit(Feature::endPortalSand));
     assert(queueEndSand(portal,false) && queueEndSand(portal,true) && portal=="sr");
+    assert(validEndSandQueue(portal));
+    assert(queueEndSand(portal,false,true) && queueEndSand(portal,true,true) && portal=="srSR");
+    assert(validEndSandQueue(portal) && !validSandQueue(portal) && !validEndSandQueue("Sx"));
+    for(unsigned i=0;i<4;i++){
+        assert(redEndSand(portal[i])==bool(i%2));
+        assert(looseEndSand(portal[i])==(i>=2));
+    }
     assert(!queueSand(portal,true));
     while(portal.size()<maxGateQueue)assert(queueEndSand(portal,true));
-    assert(!queueEndSand(portal,false));
+    assert(!queueEndSand(portal,false) && !queueEndSand(portal,true,true));
+    assert(validEndSandQueue(portal) && !validEndSandQueue(portal+"s"));
     activeFeatures.fetch_and(~bit(Feature::endPortalSand));
     std::string grains;
     assert(!queueSand(grains,false) && grains.empty());
@@ -66,6 +78,18 @@ int main() {
     assert(!queueSand(grains,true) && grains.size()==maxGateQueue);
     assert(!validSandQueue(grains+"r"));
     activeFeatures.fetch_and(~bit(Feature::gatewaySand));
+    for(auto id:{"minecraft:dirt","minecraft:glass","minecraft:mud","minecraft:obsidian","minecraft:chest"})
+        assert(protectJungleBlock(id));
+    for(auto id:{"minecraft:air","minecraft:jungle_sapling","minecraft:jungle_leaves","minecraft:vine","minecraft:water"})
+        assert(!protectJungleBlock(id));
+    // A descending arrow must actually cross the top of the selected box.
+    assert(shellContact(true,243.1f,243.1f,-.94f,242.86f)==ShellContact::lift);
+    assert(shellContact(true,243.20f,243.1f,-.13f,243.07f)==ShellContact::lift);
+    assert(shellContact(true,243.28f,243.1f,-.08f,243.20f)==ShellContact::passMargin);
+    assert(shellContact(true,243.11f,243.1f,.11f,243.22f)==ShellContact::passMargin);
+    assert(shellContact(true,243.0f,243.1f,-.1f,242.9f)==ShellContact::normal);
+    assert(shellContact(false,243.1f,243.1f,-.1f,243.f)==ShellContact::normal);
+    assert(shellContact(true,243.1f,243.1f,0,243.1f)==ShellContact::normal);
     assert(canKeep(7, false) && canKeep(6, true));
     assert(!canKeep(6, false) && !canKeep(7, true) && !canKeep(19, true));
     activeFeatures.fetch_and(~bit(Feature::A1));

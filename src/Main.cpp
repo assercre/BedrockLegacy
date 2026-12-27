@@ -8,6 +8,7 @@
 #endif
 #include <ll/api/event/world/ServerLevelTickEvent.h>
 #include <mc/world/level/Level.h>
+#include <mc/world/level/chunk/LevelChunk.h>
 #include <mc/world/phys/AABB.h>
 #include <mc/world/actor/ActorCategory.h>
 #include <mc/entity/components/death/DeathTickingComponent.h>
@@ -139,7 +140,7 @@ static bool settings(){
     fs::create_directories(settingsFile.parent_path());
     if(!upgradeFeatures(settingsFile))logger().warn("Read-only config, using in-memory defaults for missing options");
     loadFeatures(settingsFile);
-    logger().info("BedrockLegacy 0.5.3 | active mask "+std::to_string(activeFeatures.load()));
+    logger().info("BedrockLegacy 0.5.5 | active mask "+std::to_string(activeFeatures.load()));
     return true;
 }
 static std::string stringAt(Json::Value const& obj,char const* name){
@@ -477,6 +478,7 @@ public:
             INSTALL(Omen,enabled(Feature::R2));
             INSTALL(ArrowHit,enabled(Feature::F13)||enabled(Feature::A1)||enabled(Feature::A2));
             INSTALL(Portal,enabled(Feature::S5));
+            INSTALL(EndSandBreak,enabled(Feature::endPortalSand));
             INSTALL(MoveBlocks,enabled(Feature::gatewaySand)||enabled(Feature::endPortalSand)||enabled(Feature::D1));
             INSTALL(MagicPair,enabled(Feature::magicWater)||enabled(Feature::magicBedrock)||enabled(Feature::infiniteBlock)||enabled(Feature::airBedrock)||enabled(Feature::portalBlock));
             INSTALL(BoxInput,enabled(Feature::shulkerNesting));
@@ -514,7 +516,8 @@ public:
                 inspectLabBoxes(e.level());
 #endif
                 if(current!=&e.level()){
-                    crossings.clear();pinning.clear();splashes.clear();bellMoves.clear();blocks();current=&e.level();riverHerds(e.level());
+                    loadRideLinks(e.level().getLevelStorage());
+                    pinning.clear();splashes.clear();bellMoves.clear();blocks();current=&e.level();riverHerds(e.level());
                     if(interactive || treeOptions()){
                         treeBindings(e.level());
                         if(!treeHook && treeTarget && TreePlace::hook(true)==0){

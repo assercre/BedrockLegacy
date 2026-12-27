@@ -74,6 +74,24 @@ static bool oldFireBlock(std::string_view name){
     name.remove_prefix(10);
     return name=="campfire" || name=="soul_campfire" || name=="tnt" || name=="candle" || name.ends_with("_candle");
 }
+// The name + state lookup can silently fall back to the live (wet)
+// permutation. Select the registered single, dry pickle by its actual NBT.
+static Block const* dryPickle(){
+    auto base=lookup("minecraft:sea_pickle");
+    if(!base || base->getTypeName()!="minecraft:sea_pickle")return nullptr;
+    for(auto const& v:base->getBlockType().mBlockPermutations.get()){
+        if(!v)continue;
+        auto const& tag=v->mSerializationId.get();
+        if(!tag.contains("states") || tag.at("states").index()!=Tag::Compound)continue;
+        auto const& states=tag.at("states").get<CompoundTag>();
+        if(!states.contains("dead_bit") || !states.contains("cluster_count"))continue;
+        auto const& dead=states.at("dead_bit");
+        auto const& count=states.at("cluster_count");
+        if(dead.index()==Tag::Byte && dead.get<ByteTag>().data==1 &&
+           count.index()==Tag::Int && count.get<IntTag>().data==0)return v.get();
+    }
+    return nullptr;
+}
 // Use the clicked face, including the top of a flower in full
 // snow, instead of deleting whichever block the crosshair points at.
 static bool tryPlacePickle(ItemStack& item,Player& player,BlockPos at,uchar face){
@@ -84,15 +102,23 @@ static bool tryPlacePickle(ItemStack& item,Player& player,BlockPos at,uchar face
     auto& r=player.getDimension().getBlockSourceFromMainChunkSource();
     auto const& d=step[face];
     BlockPos q{at.x+d[0],at.y+d[1],at.z+d[2]};
-    if(q.y<=r.getMinHeight() || q.y>=r.getMaxHeight() || !r.areChunksFullyLoaded(q,0) ||
-       r.getBlock(at).isAir() || r.getBlock(q).getTypeName()!="minecraft:bedrock" ||
-       r.getBlockEntity(q) || !r.getExtraBlock(q).isAir())return false;
-    auto dry=Block::tryGetFromRegistry(HashedString("minecraft:sea_pickle"),
-                                       Block::BlockStatesType{{"cluster_count",0},{"dead_bit",true}});
-    if(!dry || dry->getTypeName()!="minecraft:sea_pickle" || !dry->canSurvive(r,q) ||
-       !r.setBlockAndRetainCompatibleBlockActor(q,*dry,3))return false;
+    if(q.y<r.getMinHeight() || q.y>=r.getMaxHeight() || !r.areChunksFullyLoaded(q,0) ||
+       !r.areChunksFullyLoaded(at,0) || r.getBlock(at).isAir())return false;
+    auto const& old=r.getBlock(q);
+    // Leave empty cells to vanilla. An occupied target needs no supporting block.
+    if(old.isAir() && r.getExtraBlock(q).isAir())return false;
+    auto dry=dryPickle();
+    auto air=lookup("minecraft:air");
+    if(!air || !air->isAir() || !dry || (*dry==old && r.getExtraBlock(q).isAir()))return false;
+    // Waterlogged blocks can retain their secondary fluid layer when the
+    // foreground block is changed. Clear only this cell, on success.
+    if(!(old==*dry) && !r.setBlockAndRetainCompatibleBlockActor(q,*dry,3))return false;
+    if(!r.getExtraBlock(q).isAir())r.setExtraBlock(q,*air,3);
+    if(r.getBlock(q).getTypeName()=="minecraft:sea_pickle" && !(r.getBlock(q)==*dry))
+        r.setBlockAndRetainCompatibleBlockActor(q,*dry,3);
     if(!player.isCreative())item.remove(1);
-    if(enabled(Feature::diagnostics))note("Pickle | bedrock at "+coords(q));
+    if(enabled(Feature::diagnostics))note("Pickle | "+old.getTypeName()+" at "+coords(q)+
+        " dry="+std::to_string(r.getBlock(q)==*dry && r.getExtraBlock(q).isAir()));
     return true;
 }
 LL_TYPE_INSTANCE_HOOK(ItemUse,ll::memory::HookPriority::Normal,ItemStack,&ItemStack::useOn,InteractionResult,

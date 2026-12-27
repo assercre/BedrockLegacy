@@ -435,6 +435,12 @@ gamerule randomtickspeed 600
 @1.9
 gamerule randomtickspeed 1
 testforblock 0 122 0 jungle_log
+fill -9 119 -8 10 159 10 air
+fill -1 119 -1 2 119 2 dirt
+fill 0 124 0 1 143 1 dirt
+place feature minecraft:mega_jungle_tree_feature 0 120 0
+testforblock 1 122 1 jungle_log
+fill 0 124 0 1 143 1 gold_block replace dirt
 fill -8 120 -8 8 152 11 air
 fill -7 119 -7 6 119 8 dirt
 fill -2 119 -2 2 119 2 glowstone
@@ -522,6 +528,10 @@ def run(case):
             assert trace in s,trace
     if case=="trees":
         assert "Trees | jungleBranch" in s and "Trees | oakDirt" in s
+        # All four trunk columns, including the first log of each side branch.
+        assert "Successfully found the block at 1,122,1." in s
+        after=s.split("Successfully found the block at 1,122,1.",1)[1]
+        assert re.search(r"(?<![0-9])80 blocks filled",after)
         assert s.count("Successfully found the block at 0,121,0.")==3
         assert s.count("Trees | mangroveRoot")>=3 and "Successfully found the block at 0,128,0." in s
     if case=="wither":

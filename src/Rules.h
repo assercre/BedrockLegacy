@@ -8,6 +8,20 @@ inline bool isPlant(std::string_view n){
     return (enabled(Feature::azalea) && n=="minecraft:azalea") ||
            (enabled(Feature::floweringAzalea) && n=="minecraft:flowering_azalea");
 }
+inline bool protectJungleBlock(std::string_view id){
+    return id!="minecraft:air" && !id.ends_with("_leaves") &&
+           id!="minecraft:vine" && id!="minecraft:jungle_sapling" &&
+           id!="minecraft:water" && id!="minecraft:flowing_water" && id!="minecraft:short_grass" &&
+           id!="minecraft:tall_grass" && id!="minecraft:fern" && id!="minecraft:large_fern";
+}
+enum class ShellContact { normal, passMargin, lift };
+inline ShellContact shellContact(bool supported,float contactY,float topY,float vertical,float endY){
+    if(!supported || contactY<topY-.001f || vertical==0.f)return ShellContact::normal;
+    // A hit can be reported at the start of a segment within the projectile
+    // contact margin, even while the arrow moves away from the shell.
+    if(vertical>0.f || endY>topY)return ShellContact::passMargin;
+    return ShellContact::lift;
+}
 inline bool canKeep(unsigned effect,bool undead){
     return (effect==7 && !undead && enabled(Feature::A1)) || (effect==6 && undead && enabled(Feature::A2));
 }
@@ -75,9 +89,16 @@ inline bool queueSand(std::string& queue,bool red){
     queue.push_back(red?'r':'s');
     return true;
 }
-inline bool queueEndSand(std::string& queue,bool red){
+// Lowercase entries keep the original piston delivery height. Uppercase
+// entries carry a gravity block which still has to fall on the End side.
+inline bool validEndSandQueue(std::string_view s){
+    return s.size()<=maxGateQueue && s.find_first_not_of("srSR")==std::string_view::npos;
+}
+inline bool looseEndSand(char c){return c=='S' || c=='R';}
+inline bool redEndSand(char c){return c=='r' || c=='R';}
+inline bool queueEndSand(std::string& queue,bool red,bool loose=false){
     if(!enabled(Feature::endPortalSand) || queue.size()>=maxGateQueue)return false;
-    queue.push_back(red?'r':'s');
+    queue.push_back(loose?(red?'R':'S'):(red?'r':'s'));
     return true;
 }
 inline float difficultyHit(float damage,int difficulty){
@@ -95,6 +116,14 @@ inline bool isFire(std::string_view n){
 inline int correctedDiscount(int low,int high){
     if(low!=-45 || high> -20 || high< -100 || high%20!=0)return low;
     return (high/20)*25;
+}
+// At ServerLevelTickEvent a simulated chunk has completed at least
+// the previous tick. A resident chunk may have stopped ticking long ago.
+inline bool exitTicked(uint64_t now,uint64_t last){
+    return last!=0 && now>=last && now-last<=1;
+}
+inline bool rideDimensions(int64_t from,int64_t to){
+    return (from==0 && (to==1 || to==2)) || ((from==1 || from==2) && to==0);
 }
 inline bool isPortalSpawn(std::string_view name) {
     return name=="zombie_pigman" || name=="zombified_piglin";

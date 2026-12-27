@@ -91,8 +91,8 @@
               },
               {
                 "key": "riderPortal",
-                "label": "生物骑士穿下界门",
-                "description": "让蜘蛛骑士等无玩家参与的骑乘组合一起穿过下界门。"
+                "label": "生物骑士穿传送门",
+                "description": "无玩家的生物骑士可一起通过下界门和末地传送门。"
               },
               {
                 "key": "riderGateway",
@@ -107,7 +107,7 @@
               {
                 "key": "endPortalSand",
                 "label": "末地传送门刷沙",
-                "description": "主世界活塞把普通沙或红沙送向末地门，末地出生平台接收。"
+                "description": "普通沙和红沙从末地门穿过后继续下落，保留活塞刷沙。"
               },
               {
                 "key": "gatewayBlocks",
@@ -137,17 +137,17 @@
               {
                 "key": "A1",
                 "label": "伤害之箭秒杀留箭",
-                "description": "药效击杀非亡灵时留箭，普通命中照常消耗。"
+                "description": "药效直接击杀非亡灵时，原箭沿来向直穿，可继续命中。"
               },
               {
                 "key": "A2",
                 "label": "治疗之箭秒杀留箭",
-                "description": "治疗药效直接击杀亡灵时保留原箭。"
+                "description": "治疗药效直接击杀亡灵时，原箭沿来向直穿，可继续命中。"
               },
               {
                 "key": "F13",
-                "label": "闭壳潜影贝保留药箭",
-                "description": "闭壳潜影贝弹回药箭时也结算药效，普通箭不变。"
+                "label": "潜影贝顶药水箭",
+                "description": "药水箭从上方碰到闭壳或伸出平台的潜影贝时反复弹起，药效照常生效。"
               },
               {
                 "key": "campfireXP",
@@ -191,8 +191,8 @@
               },
               {
                 "key": "pickleBedrock",
-                "label": "海泡菜破基岩",
-                "description": "手持海泡菜朝有底部支撑的基岩格放置，只替换这一格基岩。"
+                "label": "海泡菜顶掉所有方块",
+                "description": "点相邻方块的面，用一根干海泡菜顶掉放置格里的任意方块，包括容器。"
               },
               {
                 "key": "magicWater",
@@ -272,7 +272,7 @@
               {
                 "key": "jungleBranch",
                 "label": "大丛林木侧枝保护",
-                "description": "生长中的丛林木侧枝跳过已有的建筑方块。"
+                "description": "大丛林木侧枝跳过已有建筑方块，包括主干 2×2 内的起点。"
               },
               {
                 "key": "mangroveRoot",

@@ -1,5 +1,5 @@
-// Included from Machines.h in namespace legacy. Only overworld piston
-// strokes take part. A normal falling block entering a portal is untouched.
+// Included from Machines.h in namespace legacy. Overworld pistons and
+// loose falling sand share an ordered, world-local End destination.
 struct EndStroke {
     BlockPos seed,portal;
     uint64_t tick;
@@ -25,7 +25,7 @@ static EndSandState endSand;
 static std::string const endSandKey="BedrockLegacy:end-sand:v1";
 static void loadEndSand(LevelStorage& db){
     std::string data;
-    if(db.loadData(endSandKey,data,gateCategory) && validSandQueue(data))endSand.outbound=std::move(data);
+    if(db.loadData(endSandKey,data,gateCategory) && validEndSandQueue(data))endSand.outbound=std::move(data);
 }
 static void saveEndSand(LevelStorage& db){
     if(!endSand.dirty || db.isShuttingDown())return;
@@ -33,14 +33,34 @@ static void saveEndSand(LevelStorage& db){
     else db.saveData(endSandKey,std::string(endSand.outbound),gateCategory);
     endSand.dirty=false;
 }
-static bool emitEndSand(bool red,BlockPos const& portal){
-    if(!queueEndSand(endSand.outbound,red))return false;
+static bool emitEndSand(bool red,BlockPos const& portal,bool loose=false){
+    if(!queueEndSand(endSand.outbound,red,loose))return false;
     endSand.dirty=true;
     if(enabled(Feature::diagnostics))note("EndSand | accepted "+coords(portal)+" pending="+std::to_string(endSand.outbound.size()));
     return true;
 }
 static bool endAt(BlockSource& r,BlockPos p){
     return r.getBlock(p).getTypeName()=="minecraft:end_portal";
+}
+// On 26.60 a falling block can touch several portal cells for several
+// ticks before it hits the portal surface and breaks. Intercept that single
+// break, after piston recovery, instead of consuming every contact or item.
+LL_TYPE_INSTANCE_HOOK(EndSandBreak,ll::memory::HookPriority::Normal,FallingBlockActor,&FallingBlockActor::breakBlock,void){
+    if(!enabled(Feature::endPortalSand) || mRemoved || mCancelDrop || isClientSide() ||
+       int(getDimensionId())!=0 || mState!=FallingBlockActor::State::Falling)return origin();
+    auto& level=getLevel();
+    if(level.isClientSide() || level.getLevelStorage().isShuttingDown())return origin();
+    auto& r=getDimension().getBlockSourceFromMainChunkSource();
+    auto pos=BlockPos(getPosition());
+    if(!endAt(r,pos))return origin();
+    // Variant carries the runtime block ID, including IDs with bit 31 set.
+    auto block=Block::tryGetFromRegistry(static_cast<unsigned>(getVariant()));
+    if(!block || !isSand(block->getTypeName()))return origin();
+    syncPending(level);
+    if(!emitEndSand(block->getTypeName()=="minecraft:red_sand",pos,true))return origin();
+    saveEndSand(level.getLevelStorage());
+    mCancelDrop=true;
+    remove();
 }
 static void watchEndSand(PistonBlockActor& arm,BlockSource& r){
     if(arm.mState!=PistonState::Expanding || int(r.getDimensionId())!=0 ||
@@ -145,6 +165,8 @@ static bool finishPush(PushedSand& p,Level& level,BlockSource& r,uint64_t now){
             if(!a || a->mRemoved || !a->isType(ActorType::FallingBlock) || !samePos(BlockPos(a->getPosition()),p.to))continue;
             auto& f=static_cast<FallingBlockActor&>(*a);
             if(f.mState!=FallingBlockActor::State::Falling || f.mTime>3)continue;
+            auto actual=Block::tryGetFromRegistry(static_cast<unsigned>(f.getVariant()));
+            if(!actual || actual->getTypeName()!=type)continue;
             p.id=f.getOrCreateUniqueID();p.tracked=true;break;
         }
         return false;
@@ -169,8 +191,31 @@ static void endSandStep(Level& level){
         if(auto dim=level.getDimension(2).lock()){
             auto& r=dim->getBlockSourceFromMainChunkSource();
             auto spawn=dim->getSpawnPos();
-            if(r.areChunksFullyLoaded(spawn,0)){
-                auto type=endSand.outbound.front()=='r'?"minecraft:red_sand":"minecraft:sand";
+            if(exitSimulated(r,spawn)){
+                auto grain=endSand.outbound.front();
+                auto type=redEndSand(grain)?"minecraft:red_sand":"minecraft:sand";
+                // A clear platform has three air blocks above its floor.
+                // Use the top one for loose sand without moving farm outputs.
+                if(looseEndSand(grain)){
+                    auto entry=offset(spawn,{0,1,0},2);
+                    // If more sand piles up, keep a short drop above it.
+                    // Do not climb past a non-sand ceiling or replace blocks.
+                    auto top=spawn;
+                    while(top.y<r.getMaxHeight()-1 && isSand(r.getBlock(top).getTypeName()))++top.y;
+                    if(top.y>spawn.y){
+                        entry=top;
+                        for(int i=0;i<2 && entry.y<r.getMaxHeight()-1;++i){
+                            auto above=offset(entry,{0,1,0});
+                            if(!r.getBlock(entry).isAir() || !r.getBlock(above).isAir())break;
+                            entry=above;
+                        }
+                    }
+                    if(!r.getBlock(entry).isAir()){
+                        saveEndSand(level.getLevelStorage());
+                        return;
+                    }
+                    spawn=entry;
+                }
                 auto* block=lookup(type);
                 if(block && block->getTypeName()==type && fallingSand(r,spawn,*block)){
                     endSand.outbound.erase(0,1);

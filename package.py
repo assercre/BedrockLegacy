@@ -11,7 +11,7 @@ OUT=ROOT/"dist"
 OUT.mkdir(exist_ok=True)
 docs=["docs/title.png","docs/more.png","docs/gameplay.png","docs/fixes.png","README.md","装置核对.md","验证记录.md","config.example.json","azalea-only.json","all-on.json"]
 # Configuration presets are kept in sync with the options actually parsed.
-VERSION="0.5.3"
+VERSION="0.5.5"
 rows=re.findall(r'^FEATURE\((\w+), (true|false), "([^"]+)", "([^"]+)"\)',
                 (ROOT/"src/Toggles.inc").read_text(encoding="utf-8"),re.M)
 flags={key for key, *_ in rows}|{"diagnostics"}

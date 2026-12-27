@@ -31,6 +31,11 @@ struct PistonSand {
 static std::map<int64_t,PistonSand> pistonSand;
 static bool fallingSand(BlockSource&,BlockPos const&,Block const&);
 static void syncPending(Level&);
+static bool exitSimulated(BlockSource& r,BlockPos const& pos){
+    if(!r.areChunksFullyLoaded(pos,0))return false;
+    auto* chunk=r.getChunkAt(pos);
+    return chunk && exitTicked(r.getLevel().getCurrentTick().tickID,chunk->mLastTick->tickID);
+}
 #include "EndSand.h"
 static LevelStorage* activeStorage=nullptr;
 #include "GatewayBlocks.h"

@@ -26,12 +26,10 @@ struct TreeTarget final : IBlockWorldGenAPI {
         if(old.isAir())return false;
         auto const& id=old.getTypeName();
         bool keep=false;
-        if(kind==Feature::jungleBranch && next=="minecraft:jungle_log" &&
-           (p.x<base.x || p.x>base.x+1 || p.z<base.z || p.z>base.z+1)){
-            keep=!id.ends_with("_leaves") && id!="minecraft:vine" && id!="minecraft:jungle_sapling" &&
-                 id!="minecraft:water" && id!="minecraft:flowing_water" && id!="minecraft:short_grass" &&
-                 id!="minecraft:tall_grass" && id!="minecraft:fern" && id!="minecraft:large_fern";
-        }
+        // The first segment of a side branch can lie inside any of the
+        // trunk's four columns. Inspect the block being replaced there too.
+        if(kind==Feature::jungleBranch && next=="minecraft:jungle_log")
+            keep=protectJungleBlock(id);
         if(kind==Feature::oakDirt && p.y>=base.y && dirtLike(old))keep=true;
         if(kind==Feature::mangroveRoot && dirtLike(old) &&
             (next=="minecraft:mangrove_roots" || next=="minecraft:muddy_mangrove_roots" ||

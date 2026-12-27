@@ -57,12 +57,12 @@ static std::optional<BlockPos> buildPortalAt(BlockSource& region,BlockPos anchor
     if(enabled(Feature::diagnostics))note("Travel | built "+coords(q));
     return q;
 }
-static std::optional<Vec3> gateExit(Actor& a,bool projectile=false){
+static std::optional<Vec3> gateExit(Actor& a,bool allowCold=false){
     auto& level=a.getLevel();
     int from=int(a.getDimensionId());
     if(from!=0 && from!=1)return {};
     auto dest=DimensionType(1-from);
-    auto dim=(projectile?level.getOrCreateDimension(dest):level.getDimension(dest)).lock();
+    auto dim=(allowCold?level.getOrCreateDimension(dest):level.getDimension(dest)).lock();
     if(!dim)return {};
     auto& region=dim->getBlockSourceFromMainChunkSource();
     float factor=from==0?.125f:8.f;
@@ -87,9 +87,9 @@ static std::optional<Vec3> gateExit(Actor& a,bool projectile=false){
     auto q=*match;
     float x=q.x+.5f,z=q.z+.5f;
     if(!region.areChunksFullyLoaded(q,0)){
-        if(!projectile)return {};
+        if(!allowCold)return {};
         // A cold destination still has a registered portal. Avoid reading
-        // unloaded blocks and transfer the existing projectile to its chunk.
+        // unloaded blocks and transfer each original actor to its chunk.
         x+=.5f*std::clamp(axisX,-1,1);
         z+=.5f*std::clamp(axisZ,-1,1);
     }else if(region.getBlock({q.x+1,q.y,q.z}).getTypeName()=="minecraft:portal")x+=.5f;
@@ -156,10 +156,40 @@ static bool rideGateway(Actor& m,BlockSource& r,BlockPos pos){
 struct Crossing {
     ActorUniqueID mount,rider;
     BlockPos door;
-    int source;
-    int retry=0;
+    int source,target;
+    unsigned retry=0;
+    bool sleeping=false;
 };
 static std::map<ActorUniqueID,Crossing> crossings;
+// A cross-dimension transfer to an unloaded portal serializes both actors.
+// Remember just their IDs until the destination actually loads, including
+// across a save and restart. Never look for another rider by proximity.
+static std::string const linkKey="BedrockLegacy:ride-links:v1";
+static void storeRideLinks(LevelStorage& db){
+    if(db.isShuttingDown())return;
+    Config rows=Config::array();
+    for(auto const& [id,q]:crossings)if(q.sleeping)
+        rows.push_back({id.rawID,q.rider.rawID,q.source,q.target,q.door.x,q.door.y,q.door.z});
+    if(rows.empty())db.deleteData(linkKey,gateCategory);
+    else db.saveData(linkKey,rows.dump(),gateCategory);
+}
+static void loadRideLinks(LevelStorage& db){
+    crossings.clear();
+    std::string text;
+    if(!db.loadData(linkKey,text,gateCategory) || text.size()>65536)return;
+    auto rows=Config::parse(text,nullptr,false);
+    if(!rows.is_array() || rows.size()>256)return;
+    for(auto const& row:rows){
+        if(!row.is_array() || row.size()!=7 ||
+           !std::all_of(row.begin(),row.end(),[](auto const& v){return v.is_number_integer();}))continue;
+        auto from=row[2].get<int64_t>(),to=row[3].get<int64_t>();
+        auto x=row[4].get<int64_t>(),y=row[5].get<int64_t>(),z=row[6].get<int64_t>();
+        if(!rideDimensions(from,to) || x< -30000000 || x>30000000 || z< -30000000 || z>30000000 || y< -2048 || y>2048)continue;
+        ActorUniqueID m{row[0].get<int64_t>()},p{row[1].get<int64_t>()};
+        if(m==p || !m.rawID || !p.rawID)continue;
+        crossings.emplace(m,Crossing{m,p,{int(x),int(y),int(z)},int(from),int(to),1,true});
+    }
+}
 static void findRide(Actor& a,BlockSource& r){
     if(!a.hasPassenger() || a.isClientSide() || !mountFor(a))return;
     auto const& box=a.getAABB();
@@ -167,38 +197,81 @@ static void findRide(Actor& a,BlockSource& r){
     for(int y=lo.y;y<=hi.y && y<=lo.y+4;y++)for(int x=lo.x;x<=hi.x && x<=lo.x+4;x++)
     for(int z=lo.z;z<=hi.z && z<=lo.z+4;z++){
         BlockPos pos{x,y,z};
+        if(box.max.x<=x || box.max.y<=y || box.max.z<=z)continue;
         auto const& type=r.getBlock(pos).getTypeName();
         if(type=="minecraft:end_gateway" && enabled(Feature::riderGateway) && rideGateway(a,r,pos))return;
-        if(type!="minecraft:portal" || !enabled(Feature::riderPortal) || cooling(a))continue;
+        if(!enabled(Feature::riderPortal) || (type!="minecraft:portal" && type!="minecraft:end_portal") || cooling(a))continue;
+        int from=int(a.getDimensionId()),to=type=="minecraft:portal"?1-from:2-from;
+        if(!rideDimensions(from,to) || crossings.size()>=256)continue;
         auto m=a.getOrCreateUniqueID();
-        crossings.try_emplace(m,Crossing{m,a.getFirstPassenger()->getOrCreateUniqueID(),pos,int(a.getDimensionId())});
+        crossings.try_emplace(m,Crossing{m,a.getFirstPassenger()->getOrCreateUniqueID(),pos,from,to});
         return;
     }
 }
+static bool beginCrossing(Crossing& q,Actor& m,Actor& p){
+    if(cooling(m) || int(m.getDimensionId())!=q.source || p.getVehicle()!=&m ||
+       m.getFirstPassenger()!=&p || mountFor(m)!=&m)return false;
+    auto& r=m.getDimension().getBlockSourceFromMainChunkSource();
+    auto const& b=r.getBlock(q.door);
+    bool end=q.target==2 || q.source==2;
+    if(b.getTypeName()!=(end?"minecraft:end_portal":"minecraft:portal"))return false;
+    std::optional<Vec3> dest;
+    if(!end){
+        dest=gateExit(m,true);
+        if(!dest)return false;
+    }
+    if(enabled(Feature::diagnostics))note("Travel | crossing "+m.getTypeName()+" + "+p.getTypeName()+" at "+coords(q.door));
+    p.stopRiding(true,false,false,true);
+    if(p.getVehicle())return false;
+    ++q.retry;
+    if(end){
+        // Vanilla handles platform creation and the return spawn for us.
+        b.getBlockType().entityInside(r,q.door,m);
+        b.getBlockType().entityInside(r,q.door,p);
+    }else{
+        cooldown(m);cooldown(p);
+        q.door=BlockPos(*dest);
+        m.teleport(*dest,DimensionType(q.target));
+        p.teleport(*dest,DimensionType(q.target));
+    }
+    return true;
+}
+static bool linkAtExit(Crossing& q,Actor& m,Actor& p){
+    if(!m.isAlive() || !p.isAlive() || m.isPlayer() || p.isPlayer() ||
+       !m.hasCategory(ActorCategory::Mob) || !p.hasCategory(ActorCategory::Mob))return true;
+    if(m.getDimensionId()!=p.getDimensionId())return ++q.retry>100;
+    int here=int(m.getDimensionId());
+    if(here!=q.target && ++q.retry<=40)return false;
+    // If vanilla rejected a transfer, restore the pair at its original door.
+    if(here!=q.target && here!=q.source)return true;
+    if(p.getVehicle()==&m)return true;
+    if(p.getVehicle() || m.hasPassenger() || m.getVehicle() || p.hasPassenger())return true;
+    auto delta=m.getPosition()-p.getPosition();
+    if(std::abs(delta.x)>=5 || std::abs(delta.y)>=5 || std::abs(delta.z)>=5)return true;
+    bool ok=p.startRiding(m,true);
+    if(ok){cooldown(m);cooldown(p);}
+    if(enabled(Feature::diagnostics))note("Travel | remounted "+std::to_string(ok)+" d="+std::to_string(here));
+    return ok || ++q.retry>48;
+}
 static void finishRides(Level& level){
+    if(!enabled(Feature::riderPortal))return;
+    bool dirty=false;
     for(auto it=crossings.begin();it!=crossings.end();){
         auto& q=it->second;
         auto m=level.fetchEntity(q.mount,false),p=level.fetchEntity(q.rider,false);
-        if(q.retry==0){
-            if(m && p && !cooling(*m) && int(m->getDimensionId())==q.source && p->getVehicle()==m && mountFor(*m)==m){
-                if(auto dest=gateExit(*m)){
-                    auto dim=DimensionType(1-q.source);
-                    if(enabled(Feature::diagnostics))note("Travel | crossing "+m->getTypeName()+" + "+p->getTypeName()+" at "+coords(q.door));
-                    p->stopRiding(true,false,false,true);
-                    if(!p->getVehicle()){
-                        cooldown(*m);cooldown(*p);
-                        m->teleport(*dest,dim);
-                        p->teleport(*dest,dim);
-                        ++q.retry;++it;continue;
-                    }
-                }
+        if(!q.retry){
+            if(m && p && beginCrossing(q,*m,*p)){++it;continue;}
+        }else if(!m || !p){
+            if(!q.sleeping){q.sleeping=true;dirty=true;}
+            bool wait=!m && !p;
+            if(wait && q.source!=2 && q.target!=2){
+                auto d=level.getDimension(q.target).lock();
+                if(d && exitSimulated(d->getBlockSourceFromMainChunkSource(),q.door))wait=false;
             }
-        }else if(m && p && m->isAlive() && p->isAlive() && !p->getVehicle() && !m->hasPassenger() &&
-                 int(m->getDimensionId())==int(p->getDimensionId()) && std::abs(m->getPosition().x-p->getPosition().x)<5 && std::abs(m->getPosition().z-p->getPosition().z)<5 && std::abs(m->getPosition().y-p->getPosition().y)<5){
-            bool ok=p->startRiding(*m,true);
-            if(enabled(Feature::diagnostics))note("Travel | remounted "+std::to_string(ok)+" d="+std::to_string(int(m->getDimensionId())));
-            if(!ok && ++q.retry<8){++it;continue;}
-        }else if(q.retry>0 && (!m || !p || m->getDimensionId()!=p->getDimensionId()) && ++q.retry<20){++it;continue;}
+            if(wait || ++q.retry<=100){++it;continue;}
+        }else if(!linkAtExit(q,*m,*p)){++it;continue;}
+        dirty|=q.sleeping;
         it=crossings.erase(it);
     }
+    if(dirty)storeRideLinks(level.getLevelStorage());
 }

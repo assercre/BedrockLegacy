@@ -29,5 +29,14 @@
   "witherHits": true,
   "oakDirt": true,
   "jungleBranch": true,
-  "mangroveRoot": true
+  "mangroveRoot": true,
+  "R1": true,
+  "D1": true,
+  "F13": true,
+  "S3": true,
+  "S2": true,
+  "S7": true,
+  "D3a": true,
+  "D4": true,
+  "D5": true
 }

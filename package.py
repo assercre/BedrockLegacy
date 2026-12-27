@@ -9,14 +9,14 @@ import zipfile
 ROOT=Path(__file__).resolve().parent
 OUT=ROOT/"dist"
 OUT.mkdir(exist_ok=True)
-docs=["docs/title.png","docs/gameplay.png","docs/fixes.png","README.md","装置核对.md","验证记录.md","config.example.json","azalea-only.json","all-on.json"]
+docs=["docs/title.png","docs/more.png","docs/gameplay.png","docs/fixes.png","README.md","装置核对.md","验证记录.md","config.example.json","azalea-only.json","all-on.json"]
 # Configuration presets are kept in sync with the options actually parsed.
-VERSION="0.4.0"
+VERSION="0.5.0"
 rows=re.findall(r'^FEATURE\((\w+), (true|false), "([^"]+)", "([^"]+)"\)',
                 (ROOT/"src/Toggles.inc").read_text(encoding="utf-8"),re.M)
 flags={key for key, *_ in rows}|{"diagnostics"}
-assert len(flags)==31 and len(rows)==30
-assert {k for k,d,_,_ in rows if d=="false"}=={"gatewaySand","magicBedrock","infiniteBlock","airBedrock","shulkerNesting","portalBlock","instantDeath","endPortalLava","hostileScaling","zeroLooting","projectilePortal","entityPortal","riderPortal","riderGateway","witherBreak","witherHits","oakDirt","jungleBranch","mangroveRoot"}
+assert len(flags)==40 and len(rows)==39
+assert {k for k,d,_,_ in rows if d=="false"}=={"gatewaySand","magicBedrock","infiniteBlock","airBedrock","shulkerNesting","portalBlock","instantDeath","endPortalLava","hostileScaling","zeroLooting","projectilePortal","entityPortal","riderPortal","riderGateway","witherBreak","witherHits","oakDirt","jungleBranch","mangroveRoot","R1","D1","F13","S3","S2","S7","D3a","D4","D5"}
 adapter=json.loads((ROOT/"client/modmenu.json").read_text(encoding="utf-8"))
 editor,=adapter["config"]["files"]
 assert editor["path"]=="config/config.json" and editor["listedOnly"] and editor["hidden"]==["diagnostics"]
@@ -26,7 +26,7 @@ assert sorted(options,key=lambda o:o["key"])==sorted([
     {"key":key,"label":label,"description":helptext} for key,_,label,helptext in rows
 ],key=lambda o:o["key"])
 for preset,disabled in [
-    ("config.example.json",{"diagnostics","gatewaySand","magicBedrock","infiniteBlock","airBedrock","shulkerNesting","portalBlock","instantDeath","endPortalLava","hostileScaling","zeroLooting","projectilePortal","entityPortal","riderPortal","riderGateway","witherBreak","witherHits","oakDirt","jungleBranch","mangroveRoot"}),
+    ("config.example.json",{"diagnostics","gatewaySand","magicBedrock","infiniteBlock","airBedrock","shulkerNesting","portalBlock","instantDeath","endPortalLava","hostileScaling","zeroLooting","projectilePortal","entityPortal","riderPortal","riderGateway","witherBreak","witherHits","oakDirt","jungleBranch","mangroveRoot","R1","D1","F13","S3","S2","S7","D3a","D4","D5"}),
     ("all-on.json",{"diagnostics"}),
     ("azalea-only.json",flags-{"azalea","floweringAzalea"}),
 ]:
@@ -52,7 +52,7 @@ for side in ("client","server"):
     dll=f".out/{side}/BedrockLegacy.dll"
     b=(ROOT/dll).read_bytes()
     offset=struct.unpack_from("<I",b,60)[0]
-    if b[offset:offset+6]!=b"PE\0\0\x64\x86" or any(k in b for k in (b"LegacyLab",b"LAB ",b"SimulatedPlayer")):
+    if b[offset:offset+6]!=b"PE\0\0\x64\x86" or any(k in b for k in (b"LegacyLab",b"T5 LIGHT",b"T5 BONUS",b"LAB ",b"SimulatedPlayer")):
         raise ValueError("Expected a Windows x64 release build")
     bins.add(hashlib.sha256(b).digest())
     items=[(dll,"mods/BedrockLegacy/BedrockLegacy.dll"),(side+"/manifest.json","mods/BedrockLegacy/manifest.json")]
@@ -63,6 +63,6 @@ for side in ("client","server"):
 assert len(bins)==2
 sources=docs+[".github/ISSUE_TEMPLATE/feature.yml",".github/ISSUE_TEMPLATE/bug.yml",".github/ISSUE_TEMPLATE/config.yml","build.py","dependencies.json","package.py",".gitignore","server/manifest.json","client/manifest.json",
               "src/Features.h","src/Toggles.inc","src/Settings.h","src/TitleView.h","src/TitleMenu.h",
-              "tests/title.cpp","client/modmenu.json","src/Rules.h","src/Main.cpp","src/Arrows.h","src/Machines.h","src/Air.h","src/Nesting.h","src/Gameplay.h","src/Loot.h","src/Travel.h","src/Trees.h","tests/rules.cpp","tests/Probe.h","tests/BoxProbe.h","tests/GameplayProbe.h","tests/gameplay.py","tests/lab.py","tests/moving_air.py"]
+              "tests/title.cpp","client/modmenu.json","src/Rules.h","src/Main.cpp","src/Arrows.h","src/Machines.h","src/Air.h","src/Nesting.h","src/Gameplay.h","src/Legacy5.h","tests/Legacy5Probe.h","tests/legacy5.py","src/Loot.h","src/Travel.h","src/Trees.h","tests/rules.cpp","tests/Probe.h","tests/BoxProbe.h","tests/GameplayProbe.h","tests/gameplay.py","tests/lab.py","tests/moving_air.py"]
 pack("source",[(n,"BedrockLegacy-26.60/"+n) for n in sources])
 (OUT/"SHA256SUMS.txt").write_text("\n".join(checksums)+"\n",encoding="ascii")

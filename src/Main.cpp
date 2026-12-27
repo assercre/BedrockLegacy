@@ -16,6 +16,7 @@
 #include <set>
 #include <mutex>
 #include <mc/world/level/storage/loot/LootPool.h>
+#include <mc/world/level/storage/loot/LootTable.h>
 #include <mc/world/level/storage/loot/LootTableContext.h>
 #include <mc/world/level/storage/loot/functions/LootItemFunction.h>
 #include <mc/world/level/storage/loot/entries/LootItem.h>
@@ -32,6 +33,8 @@ static_assert(sizeof(DeathTickingComponent)==4);
 #include <mc/world/level/block/actor/ShulkerBoxBlockActor.h>
 #include <mc/world/inventory/simulation/validation/ShulkerBoxContainerValidation.h>
 #include <mc/world/item/ItemStack.h>
+#include <mc/world/item/ItemUsedOnEventContext.h>
+#include <mc/world/level/block/ResourceDropsContext.h>
 #include <mc/deps/nbt/CompoundTagVariant.h>
 #include <mc/world/level/BlockSource.h>
 #include <mc/world/actor/SpawnGroupData.h>
@@ -41,11 +44,26 @@ static_assert(sizeof(DeathTickingComponent)==4);
 #include <mc/world/level/chunk/EntityTypeCache.h>
 #include <mc/world/level/BedrockSpawner.h>
 #include <mc/world/level/biome/SpawnConditions.h>
+#include <mc/world/level/biome/Biome.h>
+#include <mc/world/level/biome/registry/BiomeRegistry.h>
+#include <mc/world/level/biome/MobSpawnerData.h>
+#include <mc/world/level/biome/MobSpawnHerdInfo.h>
+#include <mc/world/level/block/actor/DispenserBlockActor.h>
+#include <mc/world/actor/ActorFlags.h>
+#include <mc/entity/components/PushableByBlockComponent.h>
+#include <mc/world/actor/player/Player.h>
+#include <mc/world/gamemode/GameMode.h>
+#include <mc/world/gamemode/InteractionResult.h>
+#include <mc/world/item/enchanting/EnchantmentInstance.h>
+#include <mc/deps/nbt/CompoundTag.h>
+#include <mc/world/item/enchanting/EnchantUtils.h>
+#include <mc/world/item/enchanting/ItemEnchants.h>
 #include <mc/world/level/block/Block.h>
 #include <mc/world/level/block/VanillaStates.h>
 #include <mc/world/level/block/states/BlockStateVariant.h>
 #include <mc/world/level/block/components/BlockRedstoneComponent.h>
 #include <mc/world/level/block/PortalBlock.h>
+#include <mc/world/level/block/CampfireBlock.h>
 #include <mc/world/level/PortalForcer.h>
 #include <mc/world/level/levelgen/feature/registry/FeatureRegistry.h>
 #include <mc/world/level/levelgen/feature/IFeature.h>
@@ -57,6 +75,8 @@ static_assert(sizeof(DeathTickingComponent)==4);
 #include <mc/world/actor/ActorDefinitionGroup.h>
 #include <mc/world/actor/ActorDefinitionIdentifier.h>
 #include <mc/world/actor/Mob.h>
+#include <mc/world/actor/monster/Monster.h>
+#include <mc/world/effect/MobEffect.h>
 #include <mc/world/actor/ActorDataIDs.h>
 #include <mc/entity/components/SynchedActorDataComponent.h>
 #include <mc/deps/vanilla_components/ActorDataDirtyFlagsComponent.h>
@@ -73,6 +93,9 @@ static_assert(sizeof(DeathTickingComponent)==4);
 #include <stdexcept>
 #include <mc/world/redstone/circuit/CircuitSceneGraph.h>
 #include <mc/world/level/storage/LevelStorage.h>
+#include <mc/world/level/storage/GameRuleId.h>
+#include <mc/world/level/storage/GameRules.h>
+#include <mc/world/actor/item/PrimedTnt.h>
 #include <mc/world/level/Tick.h>
 #include <map>
 #include "Rules.h"
@@ -109,7 +132,7 @@ static bool settings(){
     fs::create_directories(settingsFile.parent_path());
     if(!upgradeFeatures(settingsFile))logger().warn("Read-only config, using in-memory defaults for missing options");
     loadFeatures(settingsFile);
-    logger().info("BedrockLegacy 0.4.0 | active mask "+std::to_string(activeFeatures.load()));
+    logger().info("BedrockLegacy 0.5.0 | active mask "+std::to_string(activeFeatures.load()));
     return true;
 }
 static std::string stringAt(Json::Value const& obj,char const* name){
@@ -134,6 +157,19 @@ static void patchActor(Json::Value& obj){
     auto const& view=static_cast<Json::Value const&>(obj);
     if(!view.isObject())return;
     auto id=stringAt(view["description"],"identifier");
+    if(enabled(Feature::D1) && id=="minecraft:shulker" && view["components"].isMember("minecraft:pushable_by_block"))
+        obj["components"].removeMember("minecraft:pushable_by_block");
+    if(enabled(Feature::S7) && (id=="minecraft:zombie" || id=="minecraft:husk" || id=="minecraft:drowned" ||
+         id=="minecraft:zombie_villager_v2" || id=="minecraft:zombie_villager" || id=="minecraft:zombie_pigman") &&
+         view["component_groups"].isObject()){
+        for(auto const& name:view["component_groups"].getMemberNames()){
+            auto const& grp=view["component_groups"][name];
+            if(name.find("baby")==name.npos || !grp["minecraft:collision_box"].isObject() ||
+               grp["minecraft:scale"]["value"].asDouble(0)!=0.5)continue;
+            auto& box=obj["component_groups"][name]["minecraft:collision_box"];
+            box["width"]=Json::Value(0.60);box["height"]=Json::Value(1.90);
+        }
+    }
     if(enabled(Feature::D6) && id=="minecraft:villager_v2" && view["component_groups"].isObject()){
         auto& groups=obj["component_groups"];
         int changed=0;
@@ -197,8 +233,23 @@ LL_TYPE_STATIC_HOOK(Portal,ll::memory::HookPriority::Normal,PortalBlock,&PortalB
         }
     }
 }
+static thread_local bool dimSpawn=false;
+static bool commonEnemy(std::string_view id){
+    if(id.starts_with("minecraft:"))id.remove_prefix(10);
+    for(auto n:{"zombie","zombie_villager","zombie_villager_v2","husk","skeleton","stray","creeper","spider","enderman","witch","bogged"})
+        if(id==n)return true;
+    return false;
+}
+LL_TYPE_INSTANCE_HOOK(SpawnLight,ll::memory::HookPriority::Normal,BlockSource,&BlockSource::getBrightnessPair,BrightnessPair,BlockPos const& p){
+    auto light=origin(p);
+    if(dimSpawn && light.block->mValue>=1 && light.block->mValue<=7){
+        light.block->mValue=0;
+    }
+    return light;
+}
 LL_TYPE_INSTANCE_HOOK(Cluster,ll::memory::HookPriority::Normal,BedrockSpawner,&BedrockSpawner::_spawnMobInCluster,void,
     BlockSource& region,ActorDefinitionIdentifier const& id,BlockPos const& pos,SpawnConditions const& cond,std::vector<Mob*>& group){
+    ScopedFlag shade(dimSpawn,enabled(Feature::S2) && int(region.getDimensionId())==0 && commonEnemy(id.mIdentifier.get()));
     ScopedFlag guard(cluster);
     origin(region,id,pos,cond,group);
 }
@@ -233,20 +284,25 @@ LL_TYPE_INSTANCE_HOOK(SpawnTick,ll::memory::HookPriority::Normal,BedrockSpawner,
     ScopedFlag guard(searching,(enabled(Feature::azalea) || enabled(Feature::floweringAzalea)) && snow);
     origin(region,volume,chunk);
 }
-// Only the redstone graph sees a solid conductor at sea lantern positions.
+// Only the redstone graph sees enabled sea lanterns or beacons as conductors.
 // All ordinary block queries and every unrelated block keep their vanilla values.
 static thread_local bool circuit=false;
 static Block const* sea=nullptr;
+static Block const* beacon=nullptr;
 static Block const* rock=nullptr;
+static bool pistonHead(Block const& b){
+    auto& n=b.getTypeName();
+    return n=="minecraft:piston_arm_collision"||n=="minecraft:sticky_piston_arm_collision";
+}
 LL_TYPE_INSTANCE_HOOK(Circuit,ll::memory::HookPriority::Normal,CircuitSceneGraph,&CircuitSceneGraph::update,void,BlockSource* r){
-    ScopedFlag guard(circuit,enabled(Feature::seaLantern) && r && !r->getLevel().isClientSide() && sea && rock);
+    ScopedFlag guard(circuit,(enabled(Feature::seaLantern)||enabled(Feature::D3a)) && r && !r->getLevel().isClientSide() && rock);
     origin(r);
 }
 using GetBlockAt=Block const& (BlockSource::*)(BlockPos const&) const;
 LL_TYPE_INSTANCE_HOOK(PlantSample,ll::memory::HookPriority::Normal,BlockSource,
     static_cast<GetBlockAt>(&BlockSource::$getBlock),Block const&,BlockPos const& p) {
     auto const& b=origin(p);
-    if(circuit && &b==sea)return *rock;
+    if(circuit && ((&b==sea && enabled(Feature::seaLantern)) || (&b==beacon && enabled(Feature::D3a))))return *rock;
     if(searching && ((&b==plain && enabled(Feature::azalea)) || (&b==bloom && enabled(Feature::floweringAzalea)))){
         if(enabled(Feature::diagnostics)){static thread_local unsigned cnt=0;if(cnt<10){++cnt;note("Snow sample | "+b.getTypeName());}}
         return *snow;
@@ -275,6 +331,20 @@ static void findRide(Actor&,BlockSource&);
 LL_TYPE_INSTANCE_HOOK(ActorTick,ll::memory::HookPriority::Normal,Actor,&Actor::tick,bool,BlockSource& reg){
     auto const kind=getEntityTypeId();
     if(!mRemoved && !isClientSide() && (enabled(Feature::riderPortal)||enabled(Feature::riderGateway)))findRide(*this,reg);
+    if(kind==ActorType::Shulker && enabled(Feature::D1) && !mRemoved && !isClientSide() && !getVehicle() && isAlive()){
+        auto const t=getLevel().getCurrentTick().tickID;
+        if(t%10==0 && pistonHead(reg.getBlock(BlockPos(getPosition())))){
+            if(!mInvulnerable && mInvulnerableTime<=0 && !mWasHurtThisTick){
+                using Cause=SharedTypes::Legacy::ActorDamageCause;
+                auto hp=getHealth();
+                auto ok=hurtByCause(2.f,Cause::Suffocation);
+                // The arm is a partial block. Some shulkers reject the vanilla
+                // in-wall hit even when their own cell is occupied by the arm.
+                if(!ok && !mRemoved && isAlive() && getHealth()==hp)heal(-2);
+                if(enabled(Feature::diagnostics))note("D1 | head "+std::to_string(hp)+" -> "+std::to_string(getHealth()));
+            }
+        }
+    }
     if(kind==ActorType::WitherBoss && !mRemoved && !isClientSide() && isAlive()){
         auto& w=*static_cast<WitherBoss*>(static_cast<Actor*>(this));
         if(w.mSpawningFrames<=0){
@@ -308,12 +378,14 @@ static Block const* lookup(char const* n) {
     auto block=Block::tryGetFromRegistry(HashedString(n));
     return block ? &*block : nullptr;
 }
+#include "Legacy5.h"
 #include "Gameplay.h"
 #include "Loot.h"
 #include "Travel.h"
 #include "Trees.h"
 #ifdef LEGACY_GAME_LAB
 #include "../tests/GameplayProbe.h"
+#include "../tests/Legacy5Probe.h"
 #endif
 #ifdef LEGACY_LAB
 #include "../tests/Probe.h"
@@ -368,7 +440,8 @@ class Plugin {
             if(!snow || (enabled(Feature::azalea) && !plain) || (enabled(Feature::floweringAzalea) && !bloom))
                 logger().warn("Missing block state for azalea spawn checks");
         }
-        if(!interactive && !enabled(Feature::seaLantern))return;
+        if(!interactive && !enabled(Feature::seaLantern) && !enabled(Feature::D3a))return;
+        beacon=lookup("minecraft:beacon");
         sea=lookup("minecraft:sea_lantern");
         rock=lookup("minecraft:stone");
         if(!sea || !rock)logger().warn("sea lantern or conductor missing");
@@ -378,32 +451,35 @@ public:
     bool loaded=false;
     bool load(){
         try{if(!settings())return false;
-            if(interactive||enabled(Feature::D6)||enabled(Feature::D7)){if(Definitions::hook(true)!=0)return false;loaded=true;}
+            if(interactive||enabled(Feature::D6)||enabled(Feature::D7)||enabled(Feature::D1)||enabled(Feature::S7)){if(Definitions::hook(true)!=0)return false;loaded=true;}
             return true;
         }catch(std::exception const& err){logger().error(std::string(err.what()));return false;}
     }
     bool unload(){if(loaded)Definitions::unhook(true);loaded=false;return true;}
     bool enable(){
         try{
-            stop.reserve(20);
+            stop.reserve(40);
 #define INSTALL(t,flag) use<t>((flag),#t)
             INSTALL(Omen,enabled(Feature::R2));
-            INSTALL(ArrowHit,enabled(Feature::A1)||enabled(Feature::A2));
+            INSTALL(ArrowHit,enabled(Feature::F13)||enabled(Feature::A1)||enabled(Feature::A2));
             INSTALL(Portal,enabled(Feature::S5));
-            INSTALL(MoveBlocks,enabled(Feature::gatewaySand));
+            INSTALL(MoveBlocks,enabled(Feature::gatewaySand)||enabled(Feature::D1));
             INSTALL(MagicPair,enabled(Feature::magicBedrock)||enabled(Feature::infiniteBlock)||enabled(Feature::airBedrock)||enabled(Feature::portalBlock));
             INSTALL(BoxInput,enabled(Feature::shulkerNesting));
             INSTALL(BoxScreen,enabled(Feature::shulkerNesting));
-            INSTALL(Cluster,enabled(Feature::S1)||enabled(Feature::azalea)||enabled(Feature::floweringAzalea));
+            INSTALL(SpawnLight,enabled(Feature::S2));
+            INSTALL(Cluster,enabled(Feature::S2)||enabled(Feature::S1)||enabled(Feature::azalea)||enabled(Feature::floweringAzalea));
             INSTALL(CreateMob,enabled(Feature::S1)||enabled(Feature::S5)||enabled(Feature::azalea)||enabled(Feature::floweringAzalea));
             INSTALL(SpawnTick,enabled(Feature::azalea)||enabled(Feature::floweringAzalea));
-            INSTALL(Circuit,enabled(Feature::seaLantern));
-            INSTALL(PlantSample,enabled(Feature::seaLantern)||enabled(Feature::azalea)||enabled(Feature::floweringAzalea));
+            INSTALL(Circuit,enabled(Feature::seaLantern)||enabled(Feature::D3a));
+            INSTALL(PlantSample,enabled(Feature::D3a)||enabled(Feature::seaLantern)||enabled(Feature::azalea)||enabled(Feature::floweringAzalea));
             INSTALL(DifficultyDamage,enabled(Feature::hostileScaling));
             INSTALL(MobDifficulty,enabled(Feature::hostileScaling));
-            INSTALL(LootRoll,enabled(Feature::zeroLooting));
+            INSTALL(LootRoll,enabled(Feature::zeroLooting)||enabled(Feature::R1));
             INSTALL(FastDeath,enabled(Feature::instantDeath));
-            INSTALL(ActorTick,enabled(Feature::riderGateway)||enabled(Feature::riderPortal)||enabled(Feature::campfireXP)||enabled(Feature::D6)||enabled(Feature::witherBreak)||enabled(Feature::witherHits));
+            INSTALL(BookLevel,enabled(Feature::D4));
+            INSTALL(BookUse,enabled(Feature::D5));
+            INSTALL(ActorTick,enabled(Feature::D1)||enabled(Feature::riderGateway)||enabled(Feature::riderPortal)||enabled(Feature::campfireXP)||enabled(Feature::D6)||enabled(Feature::witherBreak)||enabled(Feature::witherHits));
             INSTALL(ShotPortal,enabled(Feature::projectilePortal));
 
 
@@ -411,13 +487,14 @@ public:
 #undef INSTALL
             tick=ll::event::EventBus::getInstance().emplaceListener<ll::event::ServerLevelTickEvent>([this](auto& e){
                 if(current==&e.level() && !crossings.empty())finishRides(e.level());
+                if(!pinning.empty() && current==&e.level())shellTick(e.level());
                 if(enabled(Feature::gatewaySand))gatewayStep(e.level());
                 if(airEnabled())airStep(e.level());
 #ifdef LEGACY_BOX_LAB
                 inspectLabBoxes(e.level());
 #endif
                 if(current!=&e.level()){
-                    crossings.clear();blocks();current=&e.level();
+                    crossings.clear();pinning.clear();blocks();current=&e.level();riverHerds(e.level());
                     if(interactive || treeOptions()){
                         treeBindings(e.level());
                         if(!treeHook && treeTarget && TreePlace::hook(true)==0){
@@ -427,7 +504,7 @@ public:
                     }
                 }
 #ifdef LEGACY_GAME_LAB
-                gameplayProbe(e.level());
+                gameplayProbe(e.level());legacy5Probe(e.level());
 #endif
 #ifdef LEGACY_LAB
                 labTick(e.level());
@@ -445,8 +522,8 @@ public:
         menu.stop();
 #endif
         if(tick){ll::event::EventBus::getInstance().removeListener(tick);tick.reset();}
-        crossings.clear();netherHook=false;trees.clear();treeHook=false;resetGateQueues();resetAir();fireHook=false;portalHook=false;
-        sea=nullptr;rock=nullptr;plain=nullptr;bloom=nullptr;snow=nullptr;current=nullptr;
+        crossings.clear();pinning.clear();netherHook=false;trees.clear();treeHook=false;resetGateQueues();resetAir();fireHook=false;portalHook=false;
+        sea=nullptr;beacon=nullptr;rock=nullptr;plain=nullptr;bloom=nullptr;snow=nullptr;current=nullptr;
         while(!stop.empty()){stop.back()(true);stop.pop_back();}
         return true;
     }

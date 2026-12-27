@@ -114,7 +114,7 @@ int main(){
     s.step(-1);assert(s.focus==Save);
     s.step(1);s.horizontal(1);assert(s.focus==7);s.horizontal(-1);assert(s.focus==0);
     for(unsigned iMask=0;iMask<(1u<<21);++iMask){
-        unsigned mask=(iMask|((iMask*2654435761u)&0x3fe00000u))&allFeatures;
+        Mask mask=(Mask(iMask)*0x9e3779b97f4a7c15ULL)&allFeatures;
         s.begin(mask);
         for(int i=0;i<TabRestore;++i){
             s.activate(pageOf(i),write);s.activate(i,write);assert(s.draft==(mask^bit(features[i].id)));
@@ -134,7 +134,7 @@ int main(){
         s.begin(defaults);s.activate(page,write);
         int current=s.focus,visits=0;
         do{s.step(1);assert(visible(s.focus,page));++visits;}while(s.focus!=current && visits<=Close);
-        assert(visits==(page==TabRestore?31:page==TabFix?13:10));
+        assert(visits==(page==TabRestore?32:page==TabMore?18:page==TabFix?14:11));
     }
     auto l=Layout::place(500,420);
     s.begin(defaults);s.mouseAt(9);
@@ -142,12 +142,12 @@ int main(){
     draw(l,s,preview);
     assert(preview.finished && preview.lines>=40);
     std::ofstream("title-paint.json")<<preview.display.dump();
-    for(int page=TabGameplay;page<=TabFix;page++){
+    for(int page=TabMore;page<=TabFix;page++){
         s.activate(page,write);
         Recording more;
         draw(l,s,more);
         assert(more.finished && more.lines>=16);
-        std::ofstream(page==TabGameplay?"gameplay-paint.json":"fixes-paint.json")<<more.display.dump();
+        std::ofstream(page==TabMore?"more-paint.json":page==TabGameplay?"gameplay-paint.json":"fixes-paint.json")<<more.display.dump();
     }
     s.dismiss();
     Recording collapsed;
@@ -168,5 +168,5 @@ int main(){
     try{saveFeatures(path,0);assert(false);}catch(...){}
     assert(activeFeatures.load()==safe && fs::file_size(path)==1);
     fs::remove(path);
-    std::cout<<"PASS title menu: "<<grids<<" layouts, 2097152 masks, 30 save/reload cycles, keyboard, cancel, defaults and write errors.\n";
+    std::cout<<"PASS title menu: "<<grids<<" layouts, 2097152 masks, 39 save/reload cycles, keyboard, cancel, defaults and write errors.\n";
 }

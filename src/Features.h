@@ -11,7 +11,7 @@ enum class Feature : unsigned {
 #undef FEATURE
     diagnostics
 };
-using Mask=std::uint32_t;
+using Mask=std::uint64_t;
 constexpr Mask bit(Feature f){return Mask{1}<<static_cast<unsigned>(f);}
 struct Spec{
     Feature id;
@@ -25,7 +25,7 @@ inline constexpr std::array features{
 #include "Toggles.inc"
 #undef FEATURE
 };
-static_assert(features.size()==30 && static_cast<unsigned>(Feature::diagnostics)==features.size());
+static_assert(features.size()==39 && static_cast<unsigned>(Feature::diagnostics)==features.size());
 inline constexpr Mask allFeatures=bit(Feature::diagnostics)-1;
 inline constexpr Mask defaults=[]{
     Mask m=0;

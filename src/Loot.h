@@ -55,7 +55,12 @@ struct CountPair {
 };
 LL_TYPE_INSTANCE_HOOK(LootRoll,ll::memory::HookPriority::Normal,LootPool,&LootPool::addRandomItems,void,
                       std::vector<ItemStack>& out,Random& rng,LootTableContext& ctx){
-    if(!enabled(Feature::zeroLooting))return origin(out,rng,ctx);
+    auto roll=[&]{
+        size_t start=out.size();
+        origin(out,rng,ctx);
+        if(enabled(Feature::R1))captainOmen(out,start,ctx);
+    };
+    if(!enabled(Feature::zeroLooting))return roll();
     static std::recursive_mutex gate;
     std::lock_guard guard(gate);
     std::vector<std::unique_ptr<CountPair>> pairs;
@@ -104,5 +109,5 @@ LL_TYPE_INSTANCE_HOOK(LootRoll,ll::memory::HookPriority::Normal,LootPool,&LootPo
         }
     }
     if(!pairs.empty() && enabled(Feature::diagnostics))note("ZeroLoot | applied "+std::to_string(pairs.size()));
-    origin(out,rng,ctx);
+    roll();
 }

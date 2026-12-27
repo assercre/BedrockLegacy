@@ -18,18 +18,19 @@ inline bool foreground(std::string_view view,std::string_view top,bool leaving){
     return !leaving && isTitle(view) && (top.empty() || isTitle(top));
 }
 enum Action : int {
-    None=-1, First=0, TabRestore=30, TabGameplay, TabFix, AllOn, AllOff, Reset, Cancel, Save, Close, Entry, End
+    None=-1, First=0, TabRestore=39, TabMore, TabGameplay, TabFix, AllOn, AllOff, Reset, Cancel, Save, Close, Entry, End
 };
 constexpr bool row(int id){return id>=First && id<TabRestore;}
 static_assert(TabRestore==features.size());
 constexpr int pageOf(int id){
+    if(id>=30)return TabMore;
     if(id<17 || (id>=21 && id<=26))return TabRestore;
     if(id>=static_cast<int>(Feature::endPortalLava))return TabFix;
     return TabGameplay;
 }
 constexpr bool visible(int id,int page){return !row(id)||pageOf(id)==page;}
 constexpr Mask special=allFeatures & ~(bit(Feature::magicBedrock)-1);
-constexpr int order[]={0,1,2,3,4,5,6,11,12,7,8,9,10,13,14,15,16,21,22,23,24,25,26,17,18,19,20,27,28,29,TabRestore,TabGameplay,TabFix,AllOn,AllOff,Reset,Cancel,Save};
+constexpr int order[]={0,1,2,3,4,5,6,11,12,7,8,9,10,13,14,15,16,21,22,23,24,25,26,17,18,19,20,27,28,29,30,31,32,33,34,35,36,37,38,TabRestore,TabMore,TabGameplay,TabFix,AllOn,AllOff,Reset,Cancel,Save};
 static_assert(std::size(order)==Close);
 constexpr int placeOf(int id){
     for(int i=0;i<Close;++i)if(order[i]==id)return i;
@@ -51,9 +52,10 @@ struct Layout {
     }
     Rect map(Rect r)const{return {ox+k*r.x,oy+k*r.y,k*r.w,k*r.h};}
     Rect control(int id)const{
-        if(id>=TabRestore && id<=TabFix)return map({10.f+132.f*(id-TabRestore),32,128,20});
+        if(id>=TabRestore && id<=TabFix)return map({10.f+99.f*(id-TabRestore),32,95,20});
         if(row(id)){
             if(id>=21 && id<=26)return map({id<24?10.f:209.f,292.f+19*((id-21)%3),193,18});
+            if(id>=30)return map({10.f,74.f+31*(id-30),392,30});
             if(id>=17){
                 int index=id>=27?id-25:id>=19?id-19:id-17;
                 return map({10.f,76.f+52*index,392,46});
@@ -110,7 +112,7 @@ struct State {
     }
     void horizontal(int d){
         keyboard=true;
-        if(focus>=TabRestore && focus<=TabFix)focus=TabRestore+(focus-TabRestore+d+3)%3;
+        if(focus>=TabRestore && focus<=TabFix)focus=TabRestore+(focus-TabRestore+d+4)%4;
         else if(focus>=21 && focus<=26)focus+=focus<24?3:-3;
         else if(row(focus) && page==TabRestore){int i=placeOf(focus);focus=order[i<9?std::min(i+9,16):i-9];}
         else if(row(focus))focus=page;
@@ -183,12 +185,12 @@ void draw(Layout const& l, State const& s, Paint& p,bool saved=false){
     box({10,8,3,13},green);
     txt(l.map({19,4,83,21}),"额外设置",white,1.15f);
     txt(l.map({90,5,145,19}),"基岩版生电",0xc4cccf,.9f);
-    auto count=std::to_string(std::popcount(s.draft))+" / 30";
+    auto count=std::to_string(std::popcount(s.draft))+" / 39";
     txt(l.map({264,4,114,21}),(s.dirty()?"未保存   ":"已开启   ")+count,s.dirty()?amber:green,.9f,true);
     auto close=l.control(Close);
     if(hover==Close)slab(close,0xb63636);
     txt(close,"×",white,1.17f,true);
-    constexpr char const* tabs[]={"特性恢复","本体修改","问题修复"};
+    constexpr char const* tabs[]={"特性恢复 1","特性恢复 2","本体修改","问题修复"};
     for(int i=TabRestore;i<=TabFix;++i){
         auto r=l.control(i);
         bool active=s.page==i,hot=hover==i;
@@ -209,7 +211,7 @@ void draw(Layout const& l, State const& s, Paint& p,bool saved=false){
     section(209,121,"移动空气与容器",amber);
     section(10,250,"下界传送门",amber);
     section(209,250,"折跃门与凋灵",amber);
-    }else section(10,31,s.page==TabGameplay?"玩法调整":"传送、战利品与树场",green);
+    }else section(10,31,s.page==TabMore?"袭击、刷怪与生电":s.page==TabGameplay?"玩法调整":"传送、战利品与树场",green);
     for(int i=0;i<TabRestore;++i){
         if(!visible(i,s.page))continue;
         auto const& f=features[i];
@@ -220,7 +222,10 @@ void draw(Layout const& l, State const& s, Paint& p,bool saved=false){
         slab({r.x+l.k,r.y+l.k,r.w-2*l.k,r.h-2*l.k},c);
         if(has(s.baseline^s.draft,f.id))slab({r.x,r.y,2*l.k,r.h},amber);
         bool wide=s.page!=TabRestore;
-        if(wide){
+        if(s.page==TabMore){
+            txt({r.x+8*l.k,r.y+l.k,320*l.k,14*l.k},f.label,white,.94f);
+            txt({r.x+8*l.k,r.y+14*l.k,326*l.k,14*l.k},f.help,0xc5d0d2,.81f);
+        }else if(wide){
             txt({r.x+8*l.k,r.y+3*l.k,307*l.k,18*l.k},f.label,white,1.f);
             txt({r.x+8*l.k,r.y+22*l.k,320*l.k,17*l.k},f.help,0xc5d0d2,.83f);
         }else txt({r.x+6*l.k,r.y,139*l.k,r.h},f.label,white,.96f);
@@ -241,15 +246,15 @@ void draw(Layout const& l, State const& s, Paint& p,bool saved=false){
         txt(l.map({18,209,378,16}),"简单 4 点     普通 6 点     困难 9 点",white,.92f);
         txt(l.map({18,227,378,16}),"按攻击来源计算，护甲、抗性和免疫仍由游戏结算。",0xc5d0d2,.84f);
         txt(l.map({18,245,378,16}),"尸体清除不影响玩家、末影龙和凋灵的死亡流程。",0xc5d0d2,.84f);
-    }else{
+    }else if(s.page==TabFix){
         txt(l.map({16,332,380,17}),"五个修复可独立启用。建议先用世界副本测试树场。",0xc5d0d2,.85f);
     }
     box({10,354,392,20},0x181c1e);
     std::string hint="应用于本机主持的世界，下次进入世界时生效。";
     if(row(hover) && s.page==TabRestore)hint=features[hover].help;
-    if(hover==AllOn)hint="打开三栏全部 30 项，含无限方块与破基岩。";
-    if(hover==AllOff)hint="关闭全部 30 项，已发生的世界变化不会回滚。";
-    if(hover==Reset)hint="开启常规 11 项，关闭 19 项可选功能。";
+    if(hover==AllOn)hint="打开全部 39 项，含无限方块与破基岩。";
+    if(hover==AllOff)hint="关闭全部 39 项，已发生的世界变化不会回滚。";
+    if(hover==Reset)hint="开启常规 11 项，关闭 28 项可选功能。";
     if(hover==Cancel||hover==Close)hint="放弃这次修改，返回开始界面。";
     if(s.error)hint="保存失败，请检查配置文件和写入权限后重试。";
     txt(l.map({16,354,382,20}),hint,s.error?0xff9b91:0xdce3e4,.88f);

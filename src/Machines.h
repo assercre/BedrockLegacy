@@ -109,8 +109,54 @@ static void gatewayStep(Level& level){
     }
     if(changed)savePending(level.getLevelStorage());
 }
+
+// Track only cells swept by a piston, never arbitrary solid blocks or portals.
+struct ShellPin {
+    ActorUniqueID id;
+    Vec3 point;
+    int dim;
+    uint64_t start;
+    Block const* finalBlock;
+};
+static std::map<int64_t,ShellPin> pinning;
+static void trackPiston(PistonBlockActor& arm,BlockSource& r){
+    if(!enabled(Feature::D1)||r.getLevel().isClientSide())return;
+    auto dir=arm.getFacingDir(r);
+    auto track=[&](BlockPos pos,Block const* finalBlock){
+        Vec3 lo{float(pos.x),float(pos.y),float(pos.z)};
+        for(auto* a:r.getEntities({lo,lo+Vec3(1.f,1.f,1.f)},1.f,ActorType::Shulker)){
+            if(!a||!a->isType(ActorType::Shulker)||!a->isAlive()||a->getVehicle()||
+               !samePos(BlockPos(a->getPosition()),pos))continue;
+            auto id=a->getOrCreateUniqueID();
+            pinning.insert_or_assign(id.rawID,ShellPin{id,a->getPosition(),int(a->getDimensionId()),r.getLevel().getCurrentTick().tickID,finalBlock});
+            if(enabled(Feature::diagnostics))note("D1 | pin "+coords(pos));
+        }
+    };
+    bool pull=arm.mState==PistonState::Retracting;
+    if(!pull)track(offset(arm.getPosition(),dir),nullptr);
+    for(auto& p:arm.mAttachedBlocks.get())track(offset(p,dir,pull?-1:1),&r.getBlock(p));
+}
+static void shellTick(Level& level){
+    auto t=level.getCurrentTick().tickID;
+    std::erase_if(pinning,[&](auto const& entry){
+        auto& pin=entry.second;
+        auto* a=level.fetchEntity(pin.id,false);
+        if(!enabled(Feature::D1)||!a||!a->isAlive()||a->getVehicle()||int(a->getDimensionId())!=pin.dim||!a->isType(ActorType::Shulker))return true;
+        BlockPos pos(pin.point);
+        auto& r=a->getDimension().getBlockSourceFromMainChunkSource();
+        if(!r.areChunksFullyLoaded(pos,0))return true;
+        auto& b=r.getBlock(pos);
+        auto& name=b.getTypeName();
+        bool arm=pistonHead(b);
+        bool contact=arm || name=="minecraft:moving_block" || (&b==pin.finalBlock && !b.isAir());
+        if(!contact)return t-pin.start>3;
+        if(!samePos(BlockPos(a->getPosition()),pos))a->teleportTo(pin.point,false,0,0,false);
+        return false;
+    });
+}
 LL_TYPE_INSTANCE_HOOK(MoveBlocks,ll::memory::HookPriority::Normal,PistonBlockActor,
     &PistonBlockActor::_spawnMovingBlocks,void,BlockSource& r){
+    trackPiston(*this,r);
     if(!enabled(Feature::gatewaySand) || mState!=PistonState::Retracting || !mSticky || int(r.getDimensionId())!=2 || r.getLevel().isClientSide())return origin(r);
     auto p=getPosition();
     auto dir=getFacingDir(r);

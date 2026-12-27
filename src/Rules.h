@@ -1,0 +1,76 @@
+#pragma once
+#include <cmath>
+#include <string_view>
+#include <string>
+#include "Features.h"
+namespace legacy {
+inline bool isPlant(std::string_view n){
+    return (enabled(Feature::azalea) && n=="minecraft:azalea") ||
+           (enabled(Feature::floweringAzalea) && n=="minecraft:flowering_azalea");
+}
+inline bool canKeep(unsigned effect,bool undead){
+    return (effect==7 && !undead && enabled(Feature::A1)) || (effect==6 && undead && enabled(Feature::A2));
+}
+// 26.60 also uses block + 0.49 to avoid exact center ties. The cluster scope
+// guarantees this is a grid spawn, including distant coordinates with coarse precision.
+inline bool isMiddle(float n) { const float d=n-std::floor(n); return d>=.45f && d<=.55f; }
+inline bool atCenter(float x,float z,bool natural,bool cage,bool cluster){
+    return enabled(Feature::S1) && cluster && natural && !cage && isMiddle(x) && isMiddle(z);
+}
+inline bool airEnabled(){
+    return enabled(Feature::infiniteBlock) || enabled(Feature::airBedrock) || enabled(Feature::portalBlock);
+}
+inline bool isTwin(std::string_view id){
+    if(!id.starts_with("minecraft:"))return false;
+    id.remove_prefix(10);
+    return id=="tall_grass" || id=="large_fern" || id=="sunflower" || id=="lilac" ||
+           id=="peony" || id=="rose_bush" || (id.ends_with("_door") && id!="iron_door" && id.find("copper")==id.npos);
+}
+inline bool isBox(std::string_view id){
+    return id.starts_with("minecraft:") && (id=="minecraft:shulker_box" || id.ends_with("_shulker_box"));
+}
+inline bool copyable(std::string_view id){
+    // Only ordinary block states. Block entities are checked separately at the source.
+    if(!id.starts_with("minecraft:") || isTwin(id) || isBox(id))return false;
+    id.remove_prefix(10);
+    for(auto fragment:{"portal","gateway","piston","structure","command_block","moving_block","water","lava","bedrock",
+                       "barrier","jigsaw","light_block","allow","deny","border_block","bubble_column","fire","slime","honey_block","reserved","invisible"})
+        if(id.find(fragment)!=id.npos)return false;
+    return !id.empty() && id!="air" && id!="unknown" && id!="info_update" && id!="invisible_bedrock";
+}
+inline bool isSand(std::string_view n){return n=="minecraft:sand" || n=="minecraft:red_sand";}
+inline constexpr size_t maxGateQueue=256;
+inline bool validSandQueue(std::string_view s){
+    return s.size()<=maxGateQueue && s.find_first_not_of("sr")==std::string_view::npos;
+}
+inline bool queueSand(std::string& queue,bool red){
+    if(!enabled(Feature::gatewaySand) || queue.size()>=maxGateQueue)return false;
+    queue.push_back(red?'r':'s');
+    return true;
+}
+inline float difficultyHit(float damage,int difficulty){
+    if(!std::isfinite(damage) || damage<=0.f)return damage;
+    if(difficulty==0)return 0.f;
+    if(difficulty==1)return damage<2.f?damage:damage*.5f+1.f;
+    if(difficulty==3)return damage*1.5f;
+    return damage;
+}
+inline bool isFire(std::string_view n){
+    return n=="minecraft:campfire" || n=="minecraft:soul_campfire";
+}
+// On 26.60 the stock low-tier computation stays at -45 even when
+// max_cured_discount changes. The high tier tracks completed cures.
+inline int correctedDiscount(int low,int high){
+    if(low!=-45 || high> -20 || high< -100 || high%20!=0)return low;
+    return (high/20)*25;
+}
+inline bool isPortalSpawn(std::string_view name) {
+    return name=="zombie_pigman" || name=="zombified_piglin";
+}
+struct ScopedFlag {
+    bool& flag;
+    bool saved;
+    ScopedFlag(bool& f,bool v=true):flag(f),saved(f){ flag=v; }
+    ~ScopedFlag(){flag=saved;}
+};
+}

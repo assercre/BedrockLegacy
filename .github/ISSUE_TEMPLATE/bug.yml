@@ -1,0 +1,49 @@
+name: 报告 Bug
+description: 反馈基岩版原版问题、模组异常、崩溃或兼容性问题
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        欢迎提交测试反馈。复现不稳定也没关系，请尽量说明发生次数。请先备份存档，公开日志前删掉账号、IP、令牌和个人路径。
+  - type: dropdown
+    id: area
+    attributes:
+      label: 问题出现在哪里？
+      options:
+        - 原版游戏也有这个问题
+        - 开启本模组后出现
+        - 与其他模组一起使用时出现
+        - 不确定
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 运行环境
+      description: 基岩版完整版本、系统、单人或专用服、LeviLamina 和 BedrockLegacy 版本、其他模组，以及开启的选项。原版问题可以省略模组信息。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请按顺序写出维度、难度、游戏规则、装置布局和操作。切换相关开关或移除模组后是否仍然发生？
+      placeholder: |
+        1. 准备……
+        2. 触发……
+        3. 观察……
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期结果与实际结果
+      description: 如果涉及伤害，请注明攻击来源、目标实体、难度、护甲、药效和前后血量。
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 补充材料（选填）
+      description: 可以附截图、录屏、精简后的日志、公开源码或最小复现存档链接。

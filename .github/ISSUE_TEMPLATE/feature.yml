@@ -1,0 +1,44 @@
+name: 许愿恢复旧特性
+description: 告诉我们你想找回哪个版本的哪种玩法，欢迎提供视频、装置图或源码
+title: "[特性许愿] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        谢谢你来分享！建议每个特性单独开一条 Issue，方便大家讨论、补充版本和复现结果。只记得大概版本也可以提交。
+  - type: input
+    id: versions
+    attributes:
+      label: 哪些版本可以使用这个特性？
+      description: 请尽量写完整的基岩版版本号、平台和正式版或预览版。记得的话也请写出从哪个版本开始失效。
+      placeholder: 例如，最后一次能复现的版本、首次失效的版本
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 你想恢复什么效果？
+      description: 旧版本会发生什么？现在有什么不同？这个机制通常用于哪种装置或玩法？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 怎样从零复现？
+      description: 请尽量写清方块摆法、坐标、朝向、通电顺序、延迟、维度、难度、模拟距离及重进条件。不确定的步骤可以标注出来。
+      placeholder: |
+        1. 在什么环境里准备哪些方块和实体
+        2. 按什么顺序放置、触发或操作
+        3. 等待几刻，在哪里检查结果
+    validations:
+      required: true
+  - type: textarea
+    id: references
+    attributes:
+      label: 参考材料或实现思路（选填）
+      description: 欢迎贴带时间点的视频、截图、Wiki、问题编号、结构文件、可公开的源码或仓库链接。引用他人代码时请注明来源和许可。
+  - type: textarea
+    id: scope
+    attributes:
+      label: 兼容性需求（选填）
+      description: 必须兼容原装置吗？是否接受简化搭法？希望哪些方块或实体保持原版行为？

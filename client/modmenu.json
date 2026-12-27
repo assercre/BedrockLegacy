@@ -1,0 +1,208 @@
+{
+  "$schema": "https://raw.githubusercontent.com/AFAlimru/ModMenuBE/main/schema/modmenu.schema.json",
+  "config": {
+    "files": [
+      {
+        "path": "config/config.json",
+        "title": "额外设置",
+        "restartRequired": false,
+        "hidden": [
+          "diagnostics"
+        ],
+        "listedOnly": true,
+        "sections": [
+          {
+            "title": "特性恢复 · 刷怪与挤压",
+            "options": [
+              {
+                "key": "S1",
+                "label": "西北角集群刷怪",
+                "description": "自然集群按方块西北角创建，刷怪笼不受影响。"
+              },
+              {
+                "key": "S5",
+                "label": "僵尸猪灵出生即可穿门",
+                "description": "仅清除下界传送门生成的僵尸猪灵的出生冷却。"
+              },
+              {
+                "key": "azalea",
+                "label": "普通杜鹃花丛挤压",
+                "description": "自然刷怪检查按雪片处理，保留杜鹃花丛的碰撞。"
+              },
+              {
+                "key": "floweringAzalea",
+                "label": "盛开的杜鹃花丛挤压",
+                "description": "盛开的杜鹃花丛独立生效，不影响树叶与花盆。"
+              }
+            ]
+          },
+          {
+            "title": "特性恢复 · 药箭与袭击",
+            "options": [
+              {
+                "key": "A1",
+                "label": "伤害之箭秒杀留箭",
+                "description": "药效击杀非亡灵时留箭，普通命中照常消耗。"
+              },
+              {
+                "key": "A2",
+                "label": "治疗之箭秒杀留箭",
+                "description": "治疗药效直接击杀亡灵时保留原箭。"
+              },
+              {
+                "key": "R2",
+                "label": "进村立即触发袭击",
+                "description": "仍需不祥之兆，进村后将袭击之兆缩短到一刻。"
+              }
+            ]
+          },
+          {
+            "title": "特性恢复 · 交易与生电",
+            "options": [
+              {
+                "key": "D6",
+                "label": "治愈村民叠加折扣",
+                "description": "同一村民重复治愈，折扣最多累计五次。"
+              },
+              {
+                "key": "D7",
+                "label": "鹦鹉螺壳换三叉戟",
+                "description": "能捡物的溺尸优先拿起鹦鹉螺壳，放下三叉戟。"
+              },
+              {
+                "key": "campfireXP",
+                "label": "营火点燃实体与烧经验",
+                "description": "点燃实体、烧毁矿车并清除经验球，保留掉落物。"
+              },
+              {
+                "key": "seaLantern",
+                "label": "海晶灯红石导电",
+                "description": "海晶灯参与红石导电，其他方块保持原有行为。"
+              }
+            ]
+          },
+          {
+            "title": "特性恢复 · 特殊装置",
+            "options": [
+              {
+                "key": "magicBedrock",
+                "label": "魔法破基岩",
+                "description": "双活塞带动黏液块覆盖单格基岩。请先备份世界。"
+              },
+              {
+                "key": "gatewaySand",
+                "label": "末地折跃门刷沙",
+                "description": "普通沙和红沙按回拉顺序排队，门冷却结束后通过。"
+              }
+            ]
+          },
+          {
+            "title": "特性恢复 · 移动空气与容器",
+            "options": [
+              {
+                "key": "infiniteBlock",
+                "label": "移动空气 · 无限方块",
+                "description": "黏液块推动双格植物后，按上方样本补齐空出的目标格。"
+              },
+              {
+                "key": "airBedrock",
+                "label": "移动空气破基岩",
+                "description": "移动空气装置仅清除前方一格基岩，保留相邻方块。"
+              },
+              {
+                "key": "shulkerNesting",
+                "label": "潜影盒嵌套",
+                "description": "允许潜影盒装入另一只潜影盒，最多内外两层。"
+              },
+              {
+                "key": "portalBlock",
+                "label": "获取下界传送门方块",
+                "description": "移动空气装置接触已激活的下界传送门时获取门方块。"
+              }
+            ]
+          },
+          {
+            "title": "特性恢复 · 传送与凋灵",
+            "options": [
+              {
+                "key": "projectilePortal",
+                "label": "凋灵之首与恶魂火球穿门",
+                "description": "允许黑头、蓝头与恶魂火球通过下界传送门。"
+              },
+              {
+                "key": "entityPortal",
+                "label": "非玩家实体在对面建门",
+                "description": "目标区块已加载且附近无门时，在空位生成下界传送门。"
+              },
+              {
+                "key": "riderPortal",
+                "label": "生物骑士穿下界门",
+                "description": "让蜘蛛骑士等无玩家参与的骑乘组合一起穿过下界门。"
+              },
+              {
+                "key": "riderGateway",
+                "label": "生物骑士穿折跃门",
+                "description": "让生物骑士和坐骑一起通过已配对的末地折跃门。"
+              },
+              {
+                "key": "witherBreak",
+                "label": "凋灵受击后 10 刻破块",
+                "description": "凋灵受击破坏周围方块的等待时间缩短到 10 游戏刻。"
+              },
+              {
+                "key": "witherHits",
+                "label": "凋灵受击间隔 10 刻",
+                "description": "凋灵受击冷却缩短到 10 游戏刻，不影响生成保护。"
+              }
+            ]
+          },
+          {
+            "title": "本体修改",
+            "options": [
+              {
+                "key": "instantDeath",
+                "label": "尸体清除",
+                "description": "跳过普通生物的死亡等待，保留原版掉落与经验结算。"
+              },
+              {
+                "key": "hostileScaling",
+                "label": "敌对生物伤害随难度变化",
+                "description": "敌对攻击、箭、尖牙、凋灵之首和火球对各类实体按难度结算。"
+              }
+            ]
+          },
+          {
+            "title": "问题修复",
+            "options": [
+              {
+                "key": "endPortalLava",
+                "label": "末地门吞岩浆伤害修复",
+                "description": "同时接触岩浆与末地门时，在传送前优先结算岩浆伤害。"
+              },
+              {
+                "key": "zeroLooting",
+                "label": "零掉落抢夺修复",
+                "description": "基础数量抽到零时仍计算抢夺加成，不改变战利品条目抽取概率。"
+              },
+              {
+                "key": "oakDirt",
+                "label": "大橡树保留泥土",
+                "description": "保护橡树生长路径上的泥土，保留原有树型选择。"
+              },
+              {
+                "key": "jungleBranch",
+                "label": "大丛林木侧枝保护",
+                "description": "生长中的丛林木侧枝跳过已有的建筑方块。"
+              },
+              {
+                "key": "mangroveRoot",
+                "label": "红树根部生长修复",
+                "description": "根系可穿过泥土类方块，保留泥巴和沾泥的红树根。"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

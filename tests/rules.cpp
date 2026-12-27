@@ -1,0 +1,75 @@
+#include "../src/Rules.h"
+#include <cassert>
+#include <cstdio>
+using namespace legacy;
+int main() {
+    assert(!enabled(Feature::magicBedrock) && !enabled(Feature::gatewaySand));
+    assert(!airEnabled() && !enabled(Feature::shulkerNesting));
+    for(auto f:{Feature::airBedrock,Feature::infiniteBlock,Feature::portalBlock}){
+        activeFeatures.fetch_or(bit(f));assert(airEnabled());
+        activeFeatures.fetch_and(~bit(f));assert(!airEnabled());
+    }
+    assert(isTwin("minecraft:tall_grass") && isTwin("minecraft:wooden_door"));
+    assert(isTwin("minecraft:large_fern") && isTwin("minecraft:sunflower"));
+    for(auto s:{"addon:wooden_door","minecraft:iron_door","minecraft:oak_trapdoor","minecraft:short_grass"})
+        assert(!isTwin(s));
+    assert(isBox("minecraft:shulker_box") && isBox("minecraft:undyed_shulker_box") && isBox("minecraft:red_shulker_box"));
+    assert(!isBox("example:red_shulker_box") && !isBox("minecraft:shulker_shell"));
+    for(auto s:{"minecraft:stone","minecraft:glass","minecraft:red_sand","minecraft:tnt"})
+        assert(copyable(s));
+    for(auto s:{"minecraft:air","minecraft:portal","minecraft:bedrock","minecraft:slime","minecraft:sticky_piston",
+                "minecraft:moving_block","minecraft:command_block","minecraft:water","minecraft:shulker_box","addon:stone"})
+        assert(!copyable(s));
+    assert(isSand("minecraft:sand") && isSand("minecraft:red_sand"));
+    assert(!isSand("minecraft:gravel") && !isSand("minecraft:white_concrete_powder"));
+    std::string grains;
+    assert(!queueSand(grains,false) && grains.empty());
+    activeFeatures.fetch_or(bit(Feature::gatewaySand));
+    assert(validSandQueue("") && validSandQueue("srrs"));
+    assert(!validSandQueue("rS") && !validSandQueue("x"));
+    for(size_t i=0;i<maxGateQueue;i++){
+        assert(queueSand(grains,i%2==1));
+        assert(grains.back()==(i%2==1?'r':'s') && validSandQueue(grains));
+    }
+    assert(!queueSand(grains,true) && grains.size()==maxGateQueue);
+    assert(!validSandQueue(grains+"r"));
+    activeFeatures.fetch_and(~bit(Feature::gatewaySand));
+    assert(canKeep(7, false) && canKeep(6, true));
+    assert(!canKeep(6, false) && !canKeep(7, true) && !canKeep(19, true));
+    activeFeatures.fetch_and(~bit(Feature::A1));
+    assert(!canKeep(7, false) && canKeep(6,true));
+    activeFeatures.fetch_or(bit(Feature::A1)); activeFeatures.fetch_and(~bit(Feature::A2));
+    assert(canKeep(7, false) && !canKeep(6,true));
+    assert(enabled(Feature::campfireXP) && !enabled(Feature::instantDeath));
+    assert(!enabled(Feature::zeroLooting));
+    assert(!enabled(Feature::endPortalLava) && !enabled(Feature::hostileScaling));
+    assert(difficultyHit(6,0)==0 && difficultyHit(6,1)==4 && difficultyHit(6,2)==6 && difficultyHit(6,3)==9);
+    assert(difficultyHit(1,1)==1 && difficultyHit(2,1)==2 && difficultyHit(3,1)==2.5f);
+    assert(difficultyHit(-1,3)==-1 && difficultyHit(6,99)==6);
+    assert(isFire("minecraft:campfire") && isFire("minecraft:soul_campfire"));
+    assert(!isFire("minecraft:fire") && !isFire("minecraft:soul_fire"));
+    assert(isPortalSpawn("zombie_pigman") && !isPortalSpawn("piglin") && !isPortalSpawn("zombie"));
+    assert(atCenter(38.490002f, -10.51f, true, false, true));
+    assert(atCenter(-.5f, 0.5f, true, false, true));
+    assert(std::floor(-10.51f)==-11 && std::floor(38.49f)==38);
+    assert(!atCenter(1.5f, 1.5f, false, false, true));
+    assert(!atCenter(1.5f, 1.5f, true, true, true));
+    assert(!atCenter(1.5f, 1.5f, true, false, false));
+    assert(!atCenter(1.0f, 1.0f, true, false, true));
+    activeFeatures.fetch_and(~bit(Feature::S1));
+    assert(!atCenter(1.5f, 1.5f, true, false, true));
+    assert(isPlant("minecraft:azalea") && isPlant("minecraft:flowering_azalea"));
+    assert(!isPlant("minecraft:azalea_leaves") && !isPlant("minecraft:flowering_azalea_leaves"));
+    activeFeatures.fetch_and(~bit(Feature::azalea));
+    assert(!isPlant("minecraft:azalea") && isPlant("minecraft:flowering_azalea"));
+    activeFeatures.fetch_or(bit(Feature::azalea)); activeFeatures.fetch_and(~bit(Feature::floweringAzalea));
+    assert(isPlant("minecraft:azalea") && !isPlant("minecraft:flowering_azalea"));
+    for(int i=1;i<=5;++i)assert(correctedDiscount(-45,-20*i)==-25*i);
+    assert(correctedDiscount(-25,-20)==-25 && correctedDiscount(-45,-120)==-45);
+    assert(correctedDiscount(-45,-35)==-45 && correctedDiscount(0,0)==0);
+    bool scope=false;
+    {ScopedFlag outer(scope);assert(scope);{ScopedFlag inner(scope,false);assert(!scope);}assert(scope);}
+    assert(!scope);
+    std::puts("All BedrockLegacy rule checks passed.");
+}
+

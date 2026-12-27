@@ -1,0 +1,8 @@
+{
+  "name": "BedrockLegacy",
+  "entry": "BedrockLegacy.dll",
+  "type": "native",
+  "platform": "client",
+  "version": "0.4.0",
+  "description": "基岩版 26.60 测试版 · 特性恢复、本体修改与问题修复，21 项独立开关。开始界面打开额外设置或按 F7。"
+}

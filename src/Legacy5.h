@@ -74,8 +74,33 @@ static bool oldFireBlock(std::string_view name){
     name.remove_prefix(10);
     return name=="campfire" || name=="soul_campfire" || name=="tnt" || name=="candle" || name.ends_with("_candle");
 }
-LL_TYPE_INSTANCE_HOOK(BookUse,ll::memory::HookPriority::Normal,ItemStack,&ItemStack::useOn,InteractionResult,
+// Use the clicked face, including the top of a flower in full
+// snow, instead of deleting whichever block the crosshair points at.
+static bool tryPlacePickle(ItemStack& item,Player& player,BlockPos at,uchar face){
+    constexpr int step[6][3]={{0,-1,0},{0,1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};
+    if(face>=6 || player.isAdventure() || player.isSpectator() || item.isNull() ||
+       item.getTypeName()!="minecraft:sea_pickle" || !item.mCount ||
+       !player.canUseAbility(AbilitiesIndex::Build) || !player.canUseAbility(AbilitiesIndex::Mine))return false;
+    auto& r=player.getDimension().getBlockSourceFromMainChunkSource();
+    auto const& d=step[face];
+    BlockPos q{at.x+d[0],at.y+d[1],at.z+d[2]};
+    if(q.y<=r.getMinHeight() || q.y>=r.getMaxHeight() || !r.areChunksFullyLoaded(q,0) ||
+       r.getBlock(at).isAir() || r.getBlock(q).getTypeName()!="minecraft:bedrock" ||
+       r.getBlockEntity(q) || !r.getExtraBlock(q).isAir())return false;
+    auto dry=Block::tryGetFromRegistry(HashedString("minecraft:sea_pickle"),
+                                       Block::BlockStatesType{{"cluster_count",0},{"dead_bit",true}});
+    if(!dry || dry->getTypeName()!="minecraft:sea_pickle" || !dry->canSurvive(r,q) ||
+       !r.setBlockAndRetainCompatibleBlockActor(q,*dry,3))return false;
+    if(!player.isCreative())item.remove(1);
+    if(enabled(Feature::diagnostics))note("Pickle | bedrock at "+coords(q));
+    return true;
+}
+LL_TYPE_INSTANCE_HOOK(ItemUse,ll::memory::HookPriority::Normal,ItemStack,&ItemStack::useOn,InteractionResult,
                       Actor& p,BlockPos const& at,uchar face,HandSlot hand,Vec3 const& hit,ItemUsedOnEventContext context){
+    if(enabled(Feature::gatewayBlocks) && hand==HandSlot::Mainhand && p.isPlayer() && !p.isClientSide() &&
+       useGateVoucher(*this,static_cast<Player&>(p),at,face))return {true,true};
+    if(enabled(Feature::pickleBedrock) && hand==HandSlot::Mainhand && p.isPlayer() && !p.isClientSide() &&
+       tryPlacePickle(*this,static_cast<Player&>(p),at,face))return {true,true};
     if(enabled(Feature::D5) && p.isPlayer() && !p.isClientSide() && !p.isSpectator() && hand==HandSlot::Mainhand &&
        storedBookLevel(*this,Enchant::Type::FireAspect)>0){
         auto& r=p.getDimension().getBlockSourceFromMainChunkSource();
@@ -93,26 +118,15 @@ LL_TYPE_INSTANCE_HOOK(BookUse,ll::memory::HookPriority::Normal,ItemStack,&ItemSt
                 if(next && r.setBlockAndRetainCompatibleBlockActor(at,*next,3))return {true,true};
                 return origin(p,at,face,hand,hit,context);
             }
-            // Prime just this cell. Using a lighter's generic item action
-            // instead would place fire next to TNT and rely on a random tick.
-            auto& level=p.getLevel();
+            // Prime through the block's own full-fuse path. This also sets
+            // the throw, owner and replication data the same way as vanilla.
             GameRuleId allow{};allow.mValue=int(GameRules::GameRulesIndex::DoTntExplode);
-            if(!level.getGameRules().getBool(allow,true))return origin(p,at,face,hand,hit,context);
+            if(!p.getLevel().getGameRules().getBool(allow,true))return origin(p,at,face,hand,hit,context);
             auto* air=lookup("minecraft:air");
-            auto entity=level.getActorFactory().createSpawnedActor(ActorDefinitionIdentifier("minecraft:tnt"),&p,
-                Vec3(at.x+.5f,at.y+.1f,at.z+.5f),Vec2(0.f,0.f));
-            if(!air || !entity.tryUnwrap() || !r.setBlockAndRetainCompatibleBlockActor(at,*air,3))return {false,false};
-            auto* primed=level.addEntity(r,std::move(entity));
-            if(!primed){
-                if(r.getBlock(at).isAir())r.setBlockAndRetainCompatibleBlockActor(at,block,3);
-                return {false,false};
-            }
-            if(primed->isType(ActorType::PrimedTnt)){
-                auto* tnt=static_cast<PrimedTnt*>(primed);
-                tnt->mOwnerID.get()=p.getOrCreateUniqueID();
-                tnt->mOwnerEntityType=p.getEntityTypeId();
-            }
-            note("D5 | primed TNT");
+            auto unstable=block.setState<bool>(VanillaStates::ExplodeBit(),true);
+            if(!air || !unstable || !r.setBlockAndRetainCompatibleBlockActor(at,*air,3))return {false,false};
+            block.getBlockType().destroy(r,at,*unstable,&p);
+            if(enabled(Feature::diagnostics))note("D5 | primed TNT through block");
             return {true,true};
         }
     }

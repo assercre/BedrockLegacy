@@ -57,12 +57,12 @@ static std::optional<BlockPos> buildPortalAt(BlockSource& region,BlockPos anchor
     if(enabled(Feature::diagnostics))note("Travel | built "+coords(q));
     return q;
 }
-static std::optional<Vec3> gateExit(Actor& a){
+static std::optional<Vec3> gateExit(Actor& a,bool projectile=false){
     auto& level=a.getLevel();
     int from=int(a.getDimensionId());
     if(from!=0 && from!=1)return {};
     auto dest=DimensionType(1-from);
-    auto dim=level.getDimension(dest).lock();
+    auto dim=(projectile?level.getOrCreateDimension(dest):level.getDimension(dest)).lock();
     if(!dim)return {};
     auto& region=dim->getBlockSourceFromMainChunkSource();
     float factor=from==0?.125f:8.f;
@@ -73,18 +73,26 @@ static std::optional<Vec3> gateExit(Actor& a){
     auto it=records.find(dest);
     std::optional<BlockPos> match;
     double best=1e15;
+    int axisX=0,axisZ=0;
     if(it!=records.end())for(auto& rec:it->second){
         auto q=rec.mBaseBlockPos.get();
         double dx=double(q.x)-anchor.x,dz=double(q.z)-anchor.z,dy=double(q.y)-anchor.y;
         if(std::abs(dx)>128 || std::abs(dz)>128 || dx*dx+dy*dy+dz*dz>=best)continue;
         if(region.areChunksFullyLoaded(q,0) && region.getBlock(q).getTypeName()!="minecraft:portal")continue;
+        axisX=int(rec.mXInc);axisZ=int(rec.mZInc);
         match=q;best=dx*dx+dy*dy+dz*dz;
     }
     if(!match && enabled(Feature::entityPortal))match=buildPortalAt(region,anchor);
-    if(!match || !region.areChunksFullyLoaded(*match,0))return {};
+    if(!match)return {};
     auto q=*match;
     float x=q.x+.5f,z=q.z+.5f;
-    if(region.getBlock({q.x+1,q.y,q.z}).getTypeName()=="minecraft:portal")x+=.5f;
+    if(!region.areChunksFullyLoaded(q,0)){
+        if(!projectile)return {};
+        // A cold destination still has a registered portal. Avoid reading
+        // unloaded blocks and transfer the existing projectile to its chunk.
+        x+=.5f*std::clamp(axisX,-1,1);
+        z+=.5f*std::clamp(axisZ,-1,1);
+    }else if(region.getBlock({q.x+1,q.y,q.z}).getTypeName()=="minecraft:portal")x+=.5f;
     else if(region.getBlock({q.x,q.y,q.z+1}).getTypeName()=="minecraft:portal")z+=.5f;
     return Vec3(x,q.y+.05f,z);
 }
@@ -99,14 +107,19 @@ LL_TYPE_INSTANCE_HOOK(ShotPortal,ll::memory::HookPriority::Normal,Fireball,&Fire
     if(!enabled(Feature::projectilePortal) || isClientSide() || mRemoved || !shotType(*this) || cooling(*this))return origin();
     auto& r=getDimension().getBlockSourceFromMainChunkSource();
     Vec3 p=getPosition(),v=getPosDelta();
-    for(int i=0;i<=4;i++){
-        auto q=BlockPos(p+v*(i*.25f));
+    // Sample at most half a block apart at normal speeds, even on
+    // reflected shots. Do not look through a wall before the portal.
+    auto speed=std::max({std::abs(v.x),std::abs(v.y),std::abs(v.z)});
+    if(!std::isfinite(speed) || speed>128.f)return origin();
+    int steps=std::max(4,int(std::ceil(speed*2.f)));
+    for(int i=0;i<=steps;i++){
+        auto q=BlockPos(p+v*(float(i)/steps));
         auto const& b=r.getBlock(q);
         if(b.getTypeName()!="minecraft:portal"){
             if(!b.isAir())break;
             continue;
         }
-        if(auto out=gateExit(*this)){
+        if(auto out=gateExit(*this,true)){
             out->y+=1.35f;
             cooldown(*this);
             if(enabled(Feature::diagnostics))note("Travel | shot "+getTypeName()+" to "+coords(BlockPos(*out)));

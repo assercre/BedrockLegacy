@@ -12,7 +12,7 @@
         "listedOnly": true,
         "sections": [
           {
-            "title": "特性恢复 · 刷怪与挤压",
+            "title": "特性恢复 · 刷怪与袭击",
             "options": [
               {
                 "key": "S1",
@@ -20,34 +20,24 @@
                 "description": "自然集群按方块西北角创建，刷怪笼不受影响。"
               },
               {
+                "key": "S2",
+                "label": "弱光刷怪",
+                "description": "主世界常见敌对生物可在方块光照 1 至 7 生成，注意基地照明。"
+              },
+              {
+                "key": "S3",
+                "label": "河流溺尸成群生成",
+                "description": "河流溺尸每群尝试生成 2 至 4 只，仍受密度与空间限制。"
+              },
+              {
                 "key": "S5",
                 "label": "僵尸猪灵出生即可穿门",
                 "description": "仅清除下界传送门生成的僵尸猪灵的出生冷却。"
               },
               {
-                "key": "azalea",
-                "label": "普通杜鹃花丛挤压",
-                "description": "自然刷怪检查按雪片处理，保留杜鹃花丛的碰撞。"
-              },
-              {
-                "key": "floweringAzalea",
-                "label": "盛开的杜鹃花丛挤压",
-                "description": "盛开的杜鹃花丛独立生效，不影响树叶与花盆。"
-              }
-            ]
-          },
-          {
-            "title": "特性恢复 · 药箭与袭击",
-            "options": [
-              {
-                "key": "A1",
-                "label": "伤害之箭秒杀留箭",
-                "description": "药效击杀非亡灵时留箭，普通命中照常消耗。"
-              },
-              {
-                "key": "A2",
-                "label": "治疗之箭秒杀留箭",
-                "description": "治疗药效直接击杀亡灵时保留原箭。"
+                "key": "R1",
+                "label": "击杀队长直接获得不祥之兆",
+                "description": "玩家击杀袭击外队长直接获得 100 分钟不祥之兆，不再同时掉瓶。"
               },
               {
                 "key": "R2",
@@ -57,72 +47,37 @@
             ]
           },
           {
-            "title": "特性恢复 · 交易与生电",
+            "title": "特性恢复 · 生物与碰撞箱",
             "options": [
               {
-                "key": "D6",
-                "label": "治愈村民叠加折扣",
-                "description": "同一村民重复治愈，折扣最多累计五次。"
+                "key": "azalea",
+                "label": "普通杜鹃花丛挤压",
+                "description": "自然刷怪检查按雪片处理，保留杜鹃花丛的碰撞。"
               },
               {
-                "key": "D7",
-                "label": "鹦鹉螺壳换三叉戟",
-                "description": "能捡物的溺尸优先拿起鹦鹉螺壳，放下三叉戟。"
+                "key": "floweringAzalea",
+                "label": "盛开的杜鹃花丛挤压",
+                "description": "盛开的杜鹃花丛独立生效，不影响树叶与花盆。"
               },
               {
-                "key": "campfireXP",
-                "label": "营火点燃实体与烧经验",
-                "description": "点燃实体、烧毁矿车并清除经验球，保留掉落物。"
+                "key": "D1",
+                "label": "潜影贝原地受挤压",
+                "description": "潜影贝受到活塞或移动方块挤压时留在原位受伤。"
               },
               {
-                "key": "seaLantern",
-                "label": "海晶灯红石导电",
-                "description": "海晶灯参与红石导电，其他方块保持原有行为。"
+                "key": "S7",
+                "label": "幼年僵尸旧碰撞箱",
+                "description": "幼年僵尸、尸壳、溺尸、僵尸村民和僵尸猪灵恢复 0.30 × 0.95 格。"
+              },
+              {
+                "key": "immortalMob",
+                "label": "双药水不死生物",
+                "description": "1 点生命的非玩家生物同刻受到瞬间治疗和伤害。普通攻击不致死，再受致命魔法可击杀。"
               }
             ]
           },
           {
-            "title": "特性恢复 · 特殊装置",
-            "options": [
-              {
-                "key": "magicBedrock",
-                "label": "魔法破基岩",
-                "description": "双活塞带动黏液块覆盖单格基岩。请先备份世界。"
-              },
-              {
-                "key": "gatewaySand",
-                "label": "末地折跃门刷沙",
-                "description": "普通沙和红沙按回拉顺序排队，门冷却结束后通过。"
-              }
-            ]
-          },
-          {
-            "title": "特性恢复 · 移动空气与容器",
-            "options": [
-              {
-                "key": "infiniteBlock",
-                "label": "移动空气 · 无限方块",
-                "description": "黏液块推动双格植物后，按上方样本补齐空出的目标格。"
-              },
-              {
-                "key": "airBedrock",
-                "label": "移动空气破基岩",
-                "description": "移动空气装置仅清除前方一格基岩，保留相邻方块。"
-              },
-              {
-                "key": "shulkerNesting",
-                "label": "潜影盒嵌套",
-                "description": "允许潜影盒装入另一只潜影盒，最多内外两层。"
-              },
-              {
-                "key": "portalBlock",
-                "label": "获取下界传送门方块",
-                "description": "移动空气装置接触已激活的下界传送门时获取门方块。"
-              }
-            ]
-          },
-          {
-            "title": "特性恢复 · 传送与凋灵",
+            "title": "特性恢复 · 传送门与折跃门",
             "options": [
               {
                 "key": "projectilePortal",
@@ -145,60 +100,70 @@
                 "description": "让生物骑士和坐骑一起通过已配对的末地折跃门。"
               },
               {
-                "key": "witherBreak",
-                "label": "凋灵受击后 10 刻破块",
-                "description": "凋灵受击破坏周围方块的等待时间缩短到 10 游戏刻。"
+                "key": "gatewaySand",
+                "label": "末地折跃门刷沙",
+                "description": "支持水平活塞托沙和双活塞回拉。修复出口已加载时落沙消失的问题。"
               },
               {
-                "key": "witherHits",
-                "label": "凋灵受击间隔 10 刻",
-                "description": "凋灵受击冷却缩短到 10 游戏刻，不影响生成保护。"
+                "key": "endPortalSand",
+                "label": "末地传送门刷沙",
+                "description": "主世界活塞把普通沙或红沙送向末地门，末地出生平台接收。"
+              },
+              {
+                "key": "gatewayBlocks",
+                "label": "折跃门刷方块",
+                "description": "主岛折跃门投入落沙或方块物品，存档重进后穿门，在外岛接收随机方块。"
               }
             ]
           },
           {
-            "title": "特性恢复 · 袭击与潜影贝",
+            "title": "特性恢复 · 交易与兑换",
             "options": [
               {
-                "key": "R1",
-                "label": "击杀队长直接获得不祥之兆",
-                "description": "玩家击杀袭击外队长直接获得 100 分钟不祥之兆，不再同时掉瓶。"
+                "key": "D6",
+                "label": "治愈村民叠加折扣",
+                "description": "同一村民重复治愈，折扣最多累计五次。"
               },
               {
-                "key": "D1",
-                "label": "潜影贝原地受挤压",
-                "description": "潜影贝受到活塞或移动方块挤压时留在原位受伤。"
+                "key": "D7",
+                "label": "鹦鹉螺壳换三叉戟",
+                "description": "能捡物的溺尸优先拿起鹦鹉螺壳，放下三叉戟。"
+              }
+            ]
+          },
+          {
+            "title": "特性恢复 · 药箭与击杀",
+            "options": [
+              {
+                "key": "A1",
+                "label": "伤害之箭秒杀留箭",
+                "description": "药效击杀非亡灵时留箭，普通命中照常消耗。"
+              },
+              {
+                "key": "A2",
+                "label": "治疗之箭秒杀留箭",
+                "description": "治疗药效直接击杀亡灵时保留原箭。"
               },
               {
                 "key": "F13",
                 "label": "闭壳潜影贝保留药箭",
                 "description": "闭壳潜影贝弹回药箭时也结算药效，普通箭不变。"
+              },
+              {
+                "key": "campfireXP",
+                "label": "营火点燃实体与烧经验",
+                "description": "点燃实体、烧毁矿车并清除经验球，保留掉落物。"
               }
             ]
           },
           {
-            "title": "特性恢复 · 自然生成与幼体",
+            "title": "特性恢复 · 红石与附魔书",
             "options": [
               {
-                "key": "S3",
-                "label": "河流溺尸成群生成",
-                "description": "河流溺尸每群尝试生成 2 至 4 只，仍受密度与空间限制。"
+                "key": "seaLantern",
+                "label": "海晶灯红石导电",
+                "description": "海晶灯参与红石导电，其他方块保持原有行为。"
               },
-              {
-                "key": "S2",
-                "label": "弱光刷怪",
-                "description": "主世界常见敌对生物可在方块光照 1 至 7 生成，注意基地照明。"
-              },
-              {
-                "key": "S7",
-                "label": "幼年僵尸旧碰撞箱",
-                "description": "幼年僵尸、尸壳、溺尸、僵尸村民和僵尸猪灵恢复 0.30 × 0.95 格。"
-              }
-            ]
-          },
-          {
-            "title": "特性恢复 · 信标与附魔书",
-            "options": [
               {
                 "key": "D3a",
                 "label": "信标红石导电",
@@ -213,6 +178,61 @@
                 "key": "D5",
                 "label": "火焰附加书点火",
                 "description": "手持火焰附加附魔书可点燃营火、蜡烛和 TNT。"
+              }
+            ]
+          },
+          {
+            "title": "特性恢复 · 特殊装置与容器",
+            "options": [
+              {
+                "key": "magicBedrock",
+                "label": "魔法破基岩",
+                "description": "推动横向配对的活塞与黏液块，覆盖前方一格基岩。请先备份。"
+              },
+              {
+                "key": "pickleBedrock",
+                "label": "海泡菜破基岩",
+                "description": "手持海泡菜朝有底部支撑的基岩格放置，只替换这一格基岩。"
+              },
+              {
+                "key": "magicWater",
+                "label": "魔法 · 获取水方块",
+                "description": "活塞把钟从玻璃底座推到悬空处时，以水方块代替钟掉落。"
+              },
+              {
+                "key": "infiniteBlock",
+                "label": "移动空气 · 无限方块",
+                "description": "黏液块推动双格植物后，按上方样本补齐空出的目标格。"
+              },
+              {
+                "key": "airBedrock",
+                "label": "移动空气破基岩",
+                "description": "移动空气装置仅清除前方一格基岩，保留相邻方块。"
+              },
+              {
+                "key": "portalBlock",
+                "label": "获取下界传送门方块",
+                "description": "移动空气装置接触已激活的下界传送门时获取门方块。"
+              },
+              {
+                "key": "shulkerNesting",
+                "label": "潜影盒嵌套",
+                "description": "允许潜影盒装入另一只潜影盒，最多内外两层。"
+              }
+            ]
+          },
+          {
+            "title": "特性恢复 · 凋灵",
+            "options": [
+              {
+                "key": "witherBreak",
+                "label": "凋灵受击后 10 刻破块",
+                "description": "凋灵受击破坏周围方块的等待时间缩短到 10 游戏刻。"
+              },
+              {
+                "key": "witherHits",
+                "label": "凋灵受击间隔 10 刻",
+                "description": "凋灵受击冷却缩短到 10 游戏刻，不影响生成保护。"
               }
             ]
           },

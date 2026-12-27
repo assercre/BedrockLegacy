@@ -23,7 +23,7 @@ if not dll.is_file() or b"LegacyLab" in dll.read_bytes():
 saved=config.read_bytes() if config.exists() else None
 on=json.loads((root/"all-on.json").read_text())
 on["diagnostics"]=True
-new={"infiniteBlock","airBedrock","shulkerNesting","portalBlock","instantDeath","endPortalLava","hostileScaling","zeroLooting","projectilePortal","entityPortal","riderPortal","riderGateway","witherBreak","witherHits","oakDirt","jungleBranch","mangroveRoot","R1","D1","F13","S3","S2","S7","D3a","D4","D5"}
+new={"infiniteBlock","airBedrock","shulkerNesting","portalBlock","instantDeath","endPortalLava","hostileScaling","zeroLooting","projectilePortal","entityPortal","riderPortal","riderGateway","witherBreak","witherHits","oakDirt","jungleBranch","mangroveRoot","R1","D1","F13","S3","S2","S7","D3a","D4","D5","endPortalSand","pickleBedrock","magicWater","gatewayBlocks","immortalMob"}
 old={k:v for k,v in on.items() if k not in new}
 old.update(S1=False,custom=44)
 def run(name,options,commands):

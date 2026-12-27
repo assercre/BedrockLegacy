@@ -3,6 +3,9 @@
 #include <ll/api/mod/RegisterHelper.h>
 #include <ll/api/memory/Hook.h>
 #include <ll/api/event/EventBus.h>
+#ifndef LL_PLAT_C
+#include <ll/api/event/player/PlayerDisconnectEvent.h>
+#endif
 #include <ll/api/event/world/ServerLevelTickEvent.h>
 #include <mc/world/level/Level.h>
 #include <mc/world/phys/AABB.h>
@@ -14,6 +17,9 @@
 #include <mc/world/actor/HurtParameters.h>
 #include <mc/legacy/ActorUniqueID.h>
 #include <set>
+#include <random>
+#include <mc/world/level/BlockPalette.h>
+#include <mc/world/item/SaveContext.h>
 #include <mutex>
 #include <mc/world/level/storage/loot/LootPool.h>
 #include <mc/world/level/storage/loot/LootTable.h>
@@ -52,6 +58,7 @@ static_assert(sizeof(DeathTickingComponent)==4);
 #include <mc/world/actor/ActorFlags.h>
 #include <mc/entity/components/PushableByBlockComponent.h>
 #include <mc/world/actor/player/Player.h>
+#include <mc/world/actor/player/AbilitiesIndex.h>
 #include <mc/world/gamemode/GameMode.h>
 #include <mc/world/gamemode/InteractionResult.h>
 #include <mc/world/item/enchanting/EnchantmentInstance.h>
@@ -132,7 +139,7 @@ static bool settings(){
     fs::create_directories(settingsFile.parent_path());
     if(!upgradeFeatures(settingsFile))logger().warn("Read-only config, using in-memory defaults for missing options");
     loadFeatures(settingsFile);
-    logger().info("BedrockLegacy 0.5.0 | active mask "+std::to_string(activeFeatures.load()));
+    logger().info("BedrockLegacy 0.5.3 | active mask "+std::to_string(activeFeatures.load()));
     return true;
 }
 static std::string stringAt(Json::Value const& obj,char const* name){
@@ -328,8 +335,11 @@ static void correctTradeDiscount(Actor& a){
     if(enabled(Feature::diagnostics))note("D6 | low tier "+std::to_string(corrected));
 }
 static void findRide(Actor&,BlockSource&);
+static bool collectAtGate(Actor&,BlockSource&);
 LL_TYPE_INSTANCE_HOOK(ActorTick,ll::memory::HookPriority::Normal,Actor,&Actor::tick,bool,BlockSource& reg){
     auto const kind=getEntityTypeId();
+    if(enabled(Feature::gatewayBlocks) && (kind==ActorType::ItemEntity || kind==ActorType::FallingBlock || isPlayer()) &&
+       collectAtGate(*this,reg))return false;
     if(!mRemoved && !isClientSide() && (enabled(Feature::riderPortal)||enabled(Feature::riderGateway)))findRide(*this,reg);
     if(kind==ActorType::Shulker && enabled(Feature::D1) && !mRemoved && !isClientSide() && !getVehicle() && isAlive()){
         auto const t=getLevel().getCurrentTick().tickID;
@@ -391,7 +401,11 @@ static Block const* lookup(char const* n) {
 #include "../tests/Probe.h"
 #endif
 class Plugin {
-    ll::event::ListenerPtr tick;
+    // An event can already have been dispatched when the mod is disabled.
+    // Drain its state changes before detaching hooks or clearing world data.
+    std::recursive_mutex eventGuard;
+    bool acceptingEvents=false;
+    ll::event::ListenerPtr tick,disconnect;
     std::vector<bool(*)(bool)> stop;
     Level const* current=nullptr;
 #ifdef LL_PLAT_C
@@ -421,7 +435,7 @@ class Plugin {
                 note("FIRE | ready");
             }else logger().error("Campfire contact handler unavailable");
         }
-        if((interactive || enabled(Feature::endPortalLava)) && !portalHook){
+        if((interactive || enabled(Feature::endPortalLava) || enabled(Feature::endPortalSand)) && !portalHook){
             endTarget=contactTarget("minecraft:end_portal");
             if(endTarget && endTarget!=fireTarget && endTarget!=contactTarget("minecraft:air") &&
                EndContact::hook(true)==0){
@@ -458,13 +472,13 @@ public:
     bool unload(){if(loaded)Definitions::unhook(true);loaded=false;return true;}
     bool enable(){
         try{
-            stop.reserve(40);
+            stop.reserve(44);
 #define INSTALL(t,flag) use<t>((flag),#t)
             INSTALL(Omen,enabled(Feature::R2));
             INSTALL(ArrowHit,enabled(Feature::F13)||enabled(Feature::A1)||enabled(Feature::A2));
             INSTALL(Portal,enabled(Feature::S5));
-            INSTALL(MoveBlocks,enabled(Feature::gatewaySand)||enabled(Feature::D1));
-            INSTALL(MagicPair,enabled(Feature::magicBedrock)||enabled(Feature::infiniteBlock)||enabled(Feature::airBedrock)||enabled(Feature::portalBlock));
+            INSTALL(MoveBlocks,enabled(Feature::gatewaySand)||enabled(Feature::endPortalSand)||enabled(Feature::D1));
+            INSTALL(MagicPair,enabled(Feature::magicWater)||enabled(Feature::magicBedrock)||enabled(Feature::infiniteBlock)||enabled(Feature::airBedrock)||enabled(Feature::portalBlock));
             INSTALL(BoxInput,enabled(Feature::shulkerNesting));
             INSTALL(BoxScreen,enabled(Feature::shulkerNesting));
             INSTALL(SpawnLight,enabled(Feature::S2));
@@ -473,28 +487,34 @@ public:
             INSTALL(SpawnTick,enabled(Feature::azalea)||enabled(Feature::floweringAzalea));
             INSTALL(Circuit,enabled(Feature::seaLantern)||enabled(Feature::D3a));
             INSTALL(PlantSample,enabled(Feature::D3a)||enabled(Feature::seaLantern)||enabled(Feature::azalea)||enabled(Feature::floweringAzalea));
-            INSTALL(DifficultyDamage,enabled(Feature::hostileScaling));
-            INSTALL(MobDifficulty,enabled(Feature::hostileScaling));
+            INSTALL(SplashPair,enabled(Feature::immortalMob));
+            INSTALL(DifficultyDamage,enabled(Feature::hostileScaling)||enabled(Feature::immortalMob));
+            INSTALL(MobDifficulty,enabled(Feature::hostileScaling)||enabled(Feature::immortalMob));
             INSTALL(LootRoll,enabled(Feature::zeroLooting)||enabled(Feature::R1));
             INSTALL(FastDeath,enabled(Feature::instantDeath));
             INSTALL(BookLevel,enabled(Feature::D4));
-            INSTALL(BookUse,enabled(Feature::D5));
-            INSTALL(ActorTick,enabled(Feature::D1)||enabled(Feature::riderGateway)||enabled(Feature::riderPortal)||enabled(Feature::campfireXP)||enabled(Feature::D6)||enabled(Feature::witherBreak)||enabled(Feature::witherHits));
+            INSTALL(ItemUse,enabled(Feature::gatewayBlocks)||enabled(Feature::D5)||enabled(Feature::pickleBedrock));
+            INSTALL(ActorTick,enabled(Feature::gatewayBlocks)||enabled(Feature::D1)||enabled(Feature::riderGateway)||enabled(Feature::riderPortal)||enabled(Feature::campfireXP)||enabled(Feature::D6)||enabled(Feature::witherBreak)||enabled(Feature::witherHits));
             INSTALL(ShotPortal,enabled(Feature::projectilePortal));
 
 
 
 #undef INSTALL
+            {std::lock_guard lock(eventGuard);acceptingEvents=true;}
             tick=ll::event::EventBus::getInstance().emplaceListener<ll::event::ServerLevelTickEvent>([this](auto& e){
+                std::lock_guard lock(eventGuard);
+                if(!acceptingEvents || e.level().getLevelStorage().isShuttingDown())return;
                 if(current==&e.level() && !crossings.empty())finishRides(e.level());
                 if(!pinning.empty() && current==&e.level())shellTick(e.level());
-                if(enabled(Feature::gatewaySand))gatewayStep(e.level());
+                if(enabled(Feature::gatewayBlocks)||enabled(Feature::gatewaySand)||enabled(Feature::endPortalSand))gatewayStep(e.level());
+                if(!bellMoves.empty())bellStep(e.level());
+                if(!splashes.empty() && current==&e.level())finishSplashes(e.level());
                 if(airEnabled())airStep(e.level());
 #ifdef LEGACY_BOX_LAB
                 inspectLabBoxes(e.level());
 #endif
                 if(current!=&e.level()){
-                    crossings.clear();pinning.clear();blocks();current=&e.level();riverHerds(e.level());
+                    crossings.clear();pinning.clear();splashes.clear();bellMoves.clear();blocks();current=&e.level();riverHerds(e.level());
                     if(interactive || treeOptions()){
                         treeBindings(e.level());
                         if(!treeHook && treeTarget && TreePlace::hook(true)==0){
@@ -510,6 +530,16 @@ public:
                 labTick(e.level());
 #endif
             });
+#ifndef LL_PLAT_C
+            if(enabled(Feature::gatewayBlocks)){
+                disconnect=ll::event::EventBus::getInstance().emplaceListener<ll::event::PlayerDisconnectEvent>(
+                    [this](auto& e){
+                        std::lock_guard lock(eventGuard);
+                        if(acceptingEvents)leaveIsland(e.self());
+                    });
+                if(!disconnect)throw std::runtime_error("could not register disconnect");
+            }
+#endif
             if(!tick)throw std::runtime_error("could not register server tick");
 #ifdef LL_PLAT_C
             if(!menu.start())throw std::runtime_error("could not register title menu");
@@ -518,13 +548,15 @@ public:
         }catch(std::exception const& err){logger().error(std::string(err.what()));disable();return false;}
     }
     bool disable(){
+        {std::lock_guard lock(eventGuard);acceptingEvents=false;}
 #ifdef LL_PLAT_C
         menu.stop();
 #endif
+        if(disconnect){ll::event::EventBus::getInstance().removeListener(disconnect);disconnect.reset();}
         if(tick){ll::event::EventBus::getInstance().removeListener(tick);tick.reset();}
-        crossings.clear();pinning.clear();netherHook=false;trees.clear();treeHook=false;resetGateQueues();resetAir();fireHook=false;portalHook=false;
-        sea=nullptr;beacon=nullptr;rock=nullptr;plain=nullptr;bloom=nullptr;snow=nullptr;current=nullptr;
         while(!stop.empty()){stop.back()(true);stop.pop_back();}
+        crossings.clear();pinning.clear();splashes.clear();netherHook=false;trees.clear();treeHook=false;resetGateQueues();resetAir();bellMoves.clear();fireHook=false;portalHook=false;
+        sea=nullptr;beacon=nullptr;rock=nullptr;plain=nullptr;bloom=nullptr;snow=nullptr;current=nullptr;
         return true;
     }
 };

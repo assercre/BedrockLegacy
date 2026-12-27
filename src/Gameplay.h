@@ -38,6 +38,7 @@ LL_TYPE_INSTANCE_HOOK(FastDeath,ll::memory::HookPriority::Normal,Mob,&Mob::$die,
 using DamageCause=SharedTypes::Legacy::ActorDamageCause;
 LL_TYPE_INSTANCE_HOOK(EndContact,ll::memory::HookPriority::Normal,BlockType,endTarget,void,
                       BlockSource& r,BlockPos const& pos,Actor& a){
+    if(endSandContact(r,pos,a))return;
     if(!enabled(Feature::endPortalLava) || a.mRemoved || a.isClientSide() ||
        r.getBlock(pos).getTypeName()!="minecraft:end_portal" || !a.isAlive())
         return origin(r,pos,a);
@@ -69,6 +70,7 @@ static bool hostileProjectile(ActorType t){
     default:return false;
     }
 }
+#include "Immortal.h"
 static bool hostileHit(ActorDamageSource const& src,bool playerVictim){
     if(!src.isEntitySource())return false;
     auto owner=src.getEntityType(),direct=src.getDamagingEntityType();
@@ -101,8 +103,20 @@ struct HitScope {
 };
 static ActorHurtResult dispatchDamage(Actor& a,ActorDamageSource const& src,float amount,auto&& apply){
     auto last=HitScope::current;
-    if(!enabled(Feature::hostileScaling) || a.isClientSide() || amount<=0.f ||
-       (last && last->target==&a && last->source==&src) || !src.isEntitySource())return apply(amount);
+    if(a.isClientSide() || amount<=0.f || (last && last->target==&a && last->source==&src))return apply(amount);
+    if(immortal(a) && a.isAlive() && src.mCause!=DamageCause::Magic && src.mCause!=DamageCause::Void &&
+       src.mCause!=DamageCause::SelfDestruct && src.mCause!=DamageCause::Override){
+        HitScope scope(a,src);
+        // Keep one point in reserve while letting vanilla process the
+        // actual attack (armor, hurt animation, cooldown and knockback).
+        if(a.getHealth()<=1){
+            if(a.mInvulnerableTime>0)return ActorHurtResult{};
+            a.heal(1);
+        }
+        if(a.getHealth()<=1)return ActorHurtResult{};
+        return apply(std::min(amount,float(a.getHealth()-1)));
+    }
+    if(!enabled(Feature::hostileScaling) || !src.isEntitySource())return apply(amount);
     auto difficulty=int(a.getLevel().getDifficulty());
     float value=hostileHit(src,a.isPlayer())?difficultyHit(amount,difficulty):amount;
     if(enabled(Feature::diagnostics))note("Scaling | "+a.getTypeName()+" cause="+std::to_string(int(src.mCause))+

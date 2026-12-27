@@ -11,12 +11,12 @@ OUT=ROOT/"dist"
 OUT.mkdir(exist_ok=True)
 docs=["docs/title.png","docs/more.png","docs/gameplay.png","docs/fixes.png","README.md","装置核对.md","验证记录.md","config.example.json","azalea-only.json","all-on.json"]
 # Configuration presets are kept in sync with the options actually parsed.
-VERSION="0.5.0"
+VERSION="0.5.3"
 rows=re.findall(r'^FEATURE\((\w+), (true|false), "([^"]+)", "([^"]+)"\)',
                 (ROOT/"src/Toggles.inc").read_text(encoding="utf-8"),re.M)
 flags={key for key, *_ in rows}|{"diagnostics"}
-assert len(flags)==40 and len(rows)==39
-assert {k for k,d,_,_ in rows if d=="false"}=={"gatewaySand","magicBedrock","infiniteBlock","airBedrock","shulkerNesting","portalBlock","instantDeath","endPortalLava","hostileScaling","zeroLooting","projectilePortal","entityPortal","riderPortal","riderGateway","witherBreak","witherHits","oakDirt","jungleBranch","mangroveRoot","R1","D1","F13","S3","S2","S7","D3a","D4","D5"}
+assert len(flags)==45 and len(rows)==44
+assert {k for k,d,_,_ in rows if d=="false"}=={"gatewaySand","endPortalSand","magicBedrock","pickleBedrock","magicWater","gatewayBlocks","immortalMob","infiniteBlock","airBedrock","shulkerNesting","portalBlock","instantDeath","endPortalLava","hostileScaling","zeroLooting","projectilePortal","entityPortal","riderPortal","riderGateway","witherBreak","witherHits","oakDirt","jungleBranch","mangroveRoot","R1","D1","F13","S3","S2","S7","D3a","D4","D5"}
 adapter=json.loads((ROOT/"client/modmenu.json").read_text(encoding="utf-8"))
 editor,=adapter["config"]["files"]
 assert editor["path"]=="config/config.json" and editor["listedOnly"] and editor["hidden"]==["diagnostics"]
@@ -25,8 +25,15 @@ assert len(options)==len(rows)
 assert sorted(options,key=lambda o:o["key"])==sorted([
     {"key":key,"label":label,"description":helptext} for key,_,label,helptext in rows
 ],key=lambda o:o["key"])
+# ModMenuBE and the title menu must group the same keys in the same order.
+view=(ROOT/"src/TitleView.h").read_text(encoding="utf-8")
+native_groups=re.findall(r'^    \{[01],"([^"]+)",(?:true|false),\{([^}]+)\}\},$',view,re.M)
+assert len(native_groups)==8
+assert [("特性恢复 · "+name,re.findall(r"Feature::(\w+)",ids)) for name,ids in native_groups]==[
+    (s["title"],[o["key"] for o in s["options"]]) for s in editor["sections"] if s["title"].startswith("特性恢复")
+]
 for preset,disabled in [
-    ("config.example.json",{"diagnostics","gatewaySand","magicBedrock","infiniteBlock","airBedrock","shulkerNesting","portalBlock","instantDeath","endPortalLava","hostileScaling","zeroLooting","projectilePortal","entityPortal","riderPortal","riderGateway","witherBreak","witherHits","oakDirt","jungleBranch","mangroveRoot","R1","D1","F13","S3","S2","S7","D3a","D4","D5"}),
+    ("config.example.json",{"diagnostics","gatewaySand","endPortalSand","magicBedrock","pickleBedrock","magicWater","gatewayBlocks","immortalMob","infiniteBlock","airBedrock","shulkerNesting","portalBlock","instantDeath","endPortalLava","hostileScaling","zeroLooting","projectilePortal","entityPortal","riderPortal","riderGateway","witherBreak","witherHits","oakDirt","jungleBranch","mangroveRoot","R1","D1","F13","S3","S2","S7","D3a","D4","D5"}),
     ("all-on.json",{"diagnostics"}),
     ("azalea-only.json",flags-{"azalea","floweringAzalea"}),
 ]:
@@ -63,6 +70,6 @@ for side in ("client","server"):
 assert len(bins)==2
 sources=docs+[".github/ISSUE_TEMPLATE/feature.yml",".github/ISSUE_TEMPLATE/bug.yml",".github/ISSUE_TEMPLATE/config.yml","build.py","dependencies.json","package.py",".gitignore","server/manifest.json","client/manifest.json",
               "src/Features.h","src/Toggles.inc","src/Settings.h","src/TitleView.h","src/TitleMenu.h",
-              "tests/title.cpp","client/modmenu.json","src/Rules.h","src/Main.cpp","src/Arrows.h","src/Machines.h","src/Air.h","src/Nesting.h","src/Gameplay.h","src/Legacy5.h","tests/Legacy5Probe.h","tests/legacy5.py","src/Loot.h","src/Travel.h","src/Trees.h","tests/rules.cpp","tests/Probe.h","tests/BoxProbe.h","tests/GameplayProbe.h","tests/gameplay.py","tests/lab.py","tests/moving_air.py"]
+              "tests/title.cpp","client/modmenu.json","src/Rules.h","src/Main.cpp","src/Arrows.h","src/Machines.h","src/EndSand.h","src/GatewayBlocks.h","src/Immortal.h","src/Air.h","src/Nesting.h","src/Gameplay.h","src/Legacy5.h","tests/Legacy5Probe.h","tests/legacy5.py","src/Loot.h","src/Travel.h","src/Trees.h","tests/rules.cpp","tests/Probe.h","tests/BoxProbe.h","tests/GameplayProbe.h","tests/gameplay.py","tests/lab.py","tests/moving_air.py"]
 pack("source",[(n,"BedrockLegacy-26.60/"+n) for n in sources])
 (OUT/"SHA256SUMS.txt").write_text("\n".join(checksums)+"\n",encoding="ascii")

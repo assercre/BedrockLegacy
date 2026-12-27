@@ -20,8 +20,40 @@ int main() {
     for(auto s:{"minecraft:air","minecraft:portal","minecraft:bedrock","minecraft:slime","minecraft:sticky_piston",
                 "minecraft:moving_block","minecraft:command_block","minecraft:water","minecraft:shulker_box","addon:stone"})
         assert(!copyable(s));
+    assert(outerGatePair(96,75,-16,-1024,76,224));
+    assert(!outerGatePair(-1024,76,224,96,75,-16));
+    assert(!outerGatePair(20,75,-16,511,76,0));
+    assert(!outerGatePair(0,75,0,512,256,0));
+    assert(outerGatePair(-256,0,0,0,255,512));
+    assert(acceptsGateInput(4000,32,64) && !acceptsGateInput(4000,33,64));
+    assert(!acceptsGateInput(0,0,0) && !acceptsGateInput(0,-1,1));
+    assert(pairedInstantEffects(17,17,6,7) && pairedInstantEffects(17,17,7,6));
+    assert(!pairedInstantEffects(17,18,6,7) && !pairedInstantEffects(17,17,7,7));
     assert(isSand("minecraft:sand") && isSand("minecraft:red_sand"));
     assert(!isSand("minecraft:gravel") && !isSand("minecraft:white_concrete_powder"));
+    // Recorded single-piston transfer. Hand drops, missed strokes,
+    // unloaded targets and an unrelated gateway activation must not resume.
+    for(auto block:{"minecraft:sand","minecraft:red_sand"}){
+        SandStroke trace{};
+        assert(trace.step(1,block,true,true,true,false,true)==SandStep::observe);
+        assert(trace.step(2,block,true,true,false,true,true)==SandStep::resume);
+        for(unsigned bits=0;bits<64;++bits){
+            SandStroke sample{};
+            if(bits&1)assert(sample.step(1,block,true,true,true,false,true)==SandStep::observe);
+            auto decision=sample.step((bits&2)?2:5,block,bits&4,bits&8,false,bits&16,bits&32);
+            assert(decision==(bits==63?SandStep::resume:SandStep::discard));
+        }
+        assert(trace.step(2,"minecraft:gravel",true,true,false,true,true)==SandStep::discard);
+        assert(trace.step(2,trace.seed=='r'?"minecraft:sand":"minecraft:red_sand",true,true,false,true,true)==SandStep::discard);
+    }
+    std::string portal;
+    assert(!queueEndSand(portal,false));
+    activeFeatures.fetch_or(bit(Feature::endPortalSand));
+    assert(queueEndSand(portal,false) && queueEndSand(portal,true) && portal=="sr");
+    assert(!queueSand(portal,true));
+    while(portal.size()<maxGateQueue)assert(queueEndSand(portal,true));
+    assert(!queueEndSand(portal,false));
+    activeFeatures.fetch_and(~bit(Feature::endPortalSand));
     std::string grains;
     assert(!queueSand(grains,false) && grains.empty());
     activeFeatures.fetch_or(bit(Feature::gatewaySand));

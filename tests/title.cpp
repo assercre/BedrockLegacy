@@ -37,17 +37,56 @@ int main(){
     for(float w:{190,240,320,360,412,500,640,960,1280})
     for(float h:{120,160,180,220,254,300,360,540,720}){
         auto l=Layout::place(w,h);
-        for(int page=TabRestore;page<=TabFix;++page)for(int i=0;i<End;++i){
-            if(!visible(i,page))continue;
-            auto a=l.control(i);
-            assert(a.x>=0 && a.y>=0 && a.x+a.w<=w && a.y+a.h<=h);
-            assert(l.hit(i!=Entry,a.x+a.w/2,a.y+a.h/2,page)==i);
-            if(i!=Entry){
-                for(int j=0;j<i;++j){
-                    if(!visible(j,page))continue;
-                    auto b=l.control(j);
-                    assert(a.x+a.w<=b.x+.001f || b.x+b.w<=a.x+.001f ||
-                           a.y+a.h<=b.y+.001f || b.y+b.h<=a.y+.001f);
+        for(int page=TabRestore;page<=TabFix;++page){
+            int last=page==TabRestore?maxScroll:0;
+            for(int first=0;first<=last;++first){
+                int items=0;
+                for(int i=0;i<End;++i){
+                    if(!visible(i,page,first))continue;
+                    auto a=l.control(i,first);
+                    assert(a.x>=0 && a.y>=0 && a.w>0 && a.h>0 && a.x+a.w<=w && a.y+a.h<=h);
+                    assert(l.hit(i!=Entry,a.x+a.w/2,a.y+a.h/2,page,first)==i);
+                    if(row(i)){
+                        ++items;
+                        assert(a.y>=l.map({0,56,0,0}).y-.001f);
+                        assert(a.y+a.h<=l.map({0,352,0,0}).y+.001f);
+                    }
+                    for(int j=0;j<i;++j){
+                        if(i==Entry || j==Entry || !visible(j,page,first))continue;
+                        auto b=l.control(j,first);
+                        assert(a.x+a.w<=b.x+.001f || b.x+b.w<=a.x+.001f ||
+                               a.y+a.h<=b.y+.001f || b.y+b.h<=a.y+.001f);
+                    }
+                }
+                assert(items==(page==TabRestore?2*windowRows:page==TabFix?5:2));
+                if(page==TabRestore){
+                    State model;model.begin(defaults);model.scrollTo(first);
+                    auto bar=l.control(Scroll);
+                    auto mid=l.thumbTop(first)+l.k*Layout::thumb/2;
+                    model.scrollPress(l,mid);
+                    assert(model.first==first && model.grip>=0);
+                    model.drag(l,bar.y+bar.h+100);
+                    assert(model.first==maxScroll);
+                    model.drag(l,bar.y-100);
+                    assert(model.first==0);
+                    model.cancelPress();
+                    model.scrollPress(l,bar.y+bar.h-2*l.k);
+                    assert(model.first==1);
+                    model.scrollPress(l,bar.y+2*l.k);
+                    assert(model.first==0 && model.draft==defaults);
+                    for(int col:{0,1}){
+                        int lastGroup=-1;
+                        float end=0;
+                        for(int k=0;k<windowRows;++k){
+                            int id=slot(col,k+firstRow(col,first));
+                            auto item=listRows[first][id];
+                            auto group=positions[id].group;
+                            assert(item.heading==(group!=lastGroup));
+                            assert(item.y-(item.heading?16:0)>=end);
+                            lastGroup=group;end=item.y+18;
+                        }
+                        assert(end==347);
+                    }
                 }
             }
         }
@@ -86,7 +125,7 @@ int main(){
     for(int i=0;i<TabRestore;++i){
         auto original=activeFeatures.load();
         s.begin(original);
-        s.activate(pageOf(i),write);
+        s.activate(pageOf(i),write);s.reveal(i);
         s.activate(i,write);
         assert(s.draft==((original&allFeatures)^bit(features[i].id)));
         assert(s.dirty() && activeFeatures.load()==original);
@@ -117,7 +156,7 @@ int main(){
         Mask mask=(Mask(iMask)*0x9e3779b97f4a7c15ULL)&allFeatures;
         s.begin(mask);
         for(int i=0;i<TabRestore;++i){
-            s.activate(pageOf(i),write);s.activate(i,write);assert(s.draft==(mask^bit(features[i].id)));
+            s.activate(pageOf(i),write);s.reveal(i);s.activate(i,write);assert(s.draft==(mask^bit(features[i].id)));
             s.activate(i,write);assert(!s.dirty());
         }
     }
@@ -133,21 +172,82 @@ int main(){
     for(int page=TabRestore;page<=TabFix;page++){
         s.begin(defaults);s.activate(page,write);
         int current=s.focus,visits=0;
-        do{s.step(1);assert(visible(s.focus,page));++visits;}while(s.focus!=current && visits<=Close);
-        assert(visits==(page==TabRestore?32:page==TabMore?18:page==TabFix?14:11));
+        do{s.step(1);assert(visible(s.focus,page,s.first));++visits;}while(s.focus!=current && visits<=Close);
+        assert(visits==(page==TabRestore?45:page==TabFix?13:10));
     }
+    // Scrolling must not move the user's edits or leave an invisible target armed.
+    s.begin(defaults);
+    auto never=[](Mask){assert(false);return false;};
+    s.press(slot(0,0));s.wheel(-120);
+    assert(s.first==1 && s.release(slot(0,0))==None && s.release(slot(0,1))==None);
+    assert(visible(s.focus,s.page,s.first));
+    s.activate(slot(0,0),never);
+    assert(!s.dirty());
+    for(int k=0;k<10;++k)s.wheel(-1);
+    assert(s.first==maxScroll && !s.dirty());
+    s.wheel(0);assert(s.first==maxScroll);
+    auto tail=slot(1,perColumn-1);
+    s.activate(tail,never);
+    auto changed=defaults^bit(features[tail].id);
+    assert(s.draft==changed);
+    s.activate(TabFix,never);s.wheel(120);s.jump(false);
+    assert(s.first==maxScroll && s.draft==changed);
+    s.activate(TabRestore,never);
+    assert(visible(tail,s.page,s.first));
+    for(int k=0;k<=maxScroll;++k)s.wheel(1);
+    assert(s.first==0 && s.draft==changed);
+    s.jump(true);assert(s.first==maxScroll && s.focus==slot(0,columnRows[0]-1));
+    s.horizontal(1);assert(s.focus==tail);
+    for(int k=perColumn-1;k>0;--k){
+        s.vertical(-1);
+        assert(s.focus==slot(1,k-1) && visible(s.focus,s.page,s.first));
+    }
+    assert(!s.first);
+    s.jump(false);s.horizontal(-1);
+    for(int k=1;k<columnRows[0];++k){
+        s.vertical(1);
+        assert(s.focus==slot(0,k) && visible(s.focus,s.page,s.first));
+    }
+    s.vertical(1);assert(s.focus==AllOn);
+    s.vertical(-1);assert(s.focus==slot(0,columnRows[0]-1));
+    s.jump(false);s.vertical(-1);assert(s.focus==TabRestore);
+    s.vertical(1);assert(s.focus==slot(0,0));
+    for(int tab:{TabGameplay,TabFix}){
+        s.activate(tab,never);
+        s.vertical(1);assert(row(s.focus) && pageOf(s.focus)==tab);
+        s.vertical(-1);assert(s.focus==tab);
+        s.vertical(-1);assert(s.focus==Save);
+        s.vertical(-1);assert(row(s.focus) && pageOf(s.focus)==tab);
+        s.vertical(1);assert(s.focus==AllOn);
+    }
+    s.activate(Cancel,never);
+    s.wheel(-1);assert(!s.open && s.first==0);
     auto l=Layout::place(500,420);
-    s.begin(defaults);s.mouseAt(9);
-    Recording preview;
-    draw(l,s,preview);
-    assert(preview.finished && preview.lines>=40);
-    std::ofstream("title-paint.json")<<preview.display.dump();
-    for(int page=TabMore;page<=TabFix;page++){
+    s.begin(defaults);
+    std::array<int,TabRestore> drawn{};
+    for(int offset=0;offset<=maxScroll;++offset){
+        s.scrollTo(offset);
+        Recording preview;
+        draw(l,s,preview);
+        assert(preview.finished && preview.lines>=55);
+        for(auto const& cmd:preview.display)if(cmd[0]=="text"){
+            auto label=cmd[7].get<std::string>();
+            assert(label!="特性恢复 1" && label!="特性恢复 2");
+            for(int i=0;i<TabRestore;++i)if(label==features[i].label){
+                assert(visible(i,TabRestore,offset));
+                ++drawn[i];
+            }
+        }
+        if(!offset || offset==maxScroll)
+            std::ofstream(offset?"more-paint.json":"title-paint.json")<<preview.display.dump();
+    }
+    for(int i=0;i<TabRestore;++i)assert((drawn[i]>0)==(pageOf(i)==TabRestore));
+    for(int page=TabGameplay;page<=TabFix;page++){
         s.activate(page,write);
         Recording more;
         draw(l,s,more);
         assert(more.finished && more.lines>=16);
-        std::ofstream(page==TabMore?"more-paint.json":page==TabGameplay?"gameplay-paint.json":"fixes-paint.json")<<more.display.dump();
+        std::ofstream(page==TabGameplay?"gameplay-paint.json":"fixes-paint.json")<<more.display.dump();
     }
     s.dismiss();
     Recording collapsed;
@@ -168,5 +268,5 @@ int main(){
     try{saveFeatures(path,0);assert(false);}catch(...){}
     assert(activeFeatures.load()==safe && fs::file_size(path)==1);
     fs::remove(path);
-    std::cout<<"PASS title menu: "<<grids<<" layouts, 2097152 masks, 39 save/reload cycles, keyboard, cancel, defaults and write errors.\n";
+    std::cout<<"PASS title menu: "<<grids<<" layouts, 8 scroll positions, wheel, drag, 2097152 masks, 44 save/reload cycles, keyboard, cancel, defaults and write errors.\n";
 }

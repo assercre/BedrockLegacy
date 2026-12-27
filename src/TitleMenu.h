@@ -106,13 +106,30 @@ class Menu {
         if(release && held){e.cancel();held=false;}
         else if(e.isCancelled())return;
         if(Clock::now()>until || scale<=0){
-            state.pressed=None;return;
+            state.cancelPress();return;
         }
         float x=e.x()*scale,y=e.y()*scale;
         bool moving=id==MouseAction::ActionMove || id==MouseAction::ActionMoveRelative;
         if(id==MouseAction::ActionMoveRelative){x=px+e.dx()*scale;y=py+e.dy()*scale;}
         if(!moving)cursor(x,y);
-        int hit=layout.hit(state.open,x,y,state.page);
+        if(state.open && id==MouseAction::ActionWheel){
+            e.cancel();
+            if(state.page==TabRestore && layout.map({0,0,Layout::width,Layout::height}).hit(x,y)){
+                // Bedrock delivers signed wheel data. A notch moves one item on each side.
+                state.wheel(e.buttonData());
+                state.hover=layout.hit(true,x,y,state.page,state.first);
+            }
+            return;
+        }
+        if(state.open && state.grip>=0 && (moving || release)){
+            e.cancel();
+            state.drag(layout,y);
+            if(release)state.cancelPress();
+            px=x;py=y;known=true;
+            state.mouseAt(layout.hit(true,x,y,state.page,state.first));
+            return;
+        }
+        int hit=layout.hit(state.open,x,y,state.page,state.first);
         if(moving || left){
             known=true;px=x;py=y;
             if(left || e.dx()!=0 || e.dy()!=0)state.mouseAt(hit);
@@ -122,6 +139,9 @@ class Menu {
         if(!left)return;
         if(release){
             if(state.release(hit)!=None){e.cancel();activate(hit);}
+        }else if(hit==Scroll){
+            state.scrollPress(layout,y);
+            held=true;
         }else if(state.press(hit)){
             e.cancel();held=true;
         }
@@ -140,12 +160,14 @@ class Menu {
         if(captured[code])return;
         captured.set(code);
         if(!state.open){activate(Entry);state.keyboard=true;return;}
-        state.pressed=None;
+        state.cancelPress();
         switch(code){
           case VK_ESCAPE: case VK_F7: activate(Cancel); break;
           case VK_TAB: state.step((GetAsyncKeyState(VK_SHIFT)&0x8000)?-1:1);break;
-          case VK_UP:state.step(-1);break;
-          case VK_DOWN:state.step(1);break;
+          case VK_UP:state.vertical(-1);break;
+          case VK_DOWN:state.vertical(1);break;
+          case VK_PRIOR:case VK_HOME:state.jump(false);break;
+          case VK_NEXT:case VK_END:state.jump(true);break;
           case VK_LEFT:state.horizontal(-1);break;
           case VK_RIGHT:state.horizontal(1);break;
           case VK_RETURN:case VK_SPACE:activate(state.focus);break;
@@ -180,7 +202,7 @@ class Menu {
             }
             auto now=Clock::now();
             sync(now,until==Time{});
-            if(layout.w!=next.w || layout.h!=next.h){state.pressed=None;known=false;}
+            if(layout.w!=next.w || layout.h!=next.h){state.cancelPress();known=false;}
             layout=next;scale=gui->mInvGuiScale;
             until=now+Millis(350);
             float x=pos.x,y=pos.y;
@@ -189,7 +211,8 @@ class Menu {
                 if(known)state.keyboard=false;
                 px=x;py=y;known=true;
             }
-            state.hover=layout.hit(state.open,x,y,state.page);
+            if(state.grip>=0)state.drag(layout,y);
+            state.hover=layout.hit(state.open,x,y,state.page,state.first);
             saved=now<savedUntil;copy=state;
         }
         GamePaint output{ui};

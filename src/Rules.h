@@ -39,12 +39,44 @@ inline bool copyable(std::string_view id){
     return !id.empty() && id!="air" && id!="unknown" && id!="info_update" && id!="invisible_bedrock";
 }
 inline bool isSand(std::string_view n){return n=="minecraft:sand" || n=="minecraft:red_sand";}
+// Only the main-island -> outer-island route is a block lottery.
+inline bool outerGatePair(int x,int y,int z,int ex,int ey,int ez){
+    return y>=0 && y<256 && ey>=0 && ey<256 &&
+           double(x)*x+double(z)*z<=256.*256 &&
+           double(ex)*ex+double(ez)*ez>=512.*512;
+}
+inline bool acceptsGateInput(int ready,int fresh,int incoming){
+    return ready>=0 && ready<=4096 && fresh>=0 && fresh<=4096 &&
+           incoming>0 && incoming<=255 && ready+fresh+incoming<=4096;
+}
+inline bool pairedInstantEffects(uint64_t t1,uint64_t t2,unsigned first,unsigned second){
+    return t1==t2 && ((first==6 && second==7) || (first==7 && second==6));
+}
+// A live transfer may be resumed only after this stroke returned the
+// same seed to the piston head. The caller tracks one actor by unique ID.
+enum class SandStep { discard, observe, resume };
+struct SandStroke {
+    char seed=0;
+    SandStep step(uint64_t age,std::string_view block,bool onHead,bool waiting,
+                  bool atSource,bool transferred,bool loaded){
+        if(age>4 || !isSand(block) || !onHead || !waiting || !loaded)return SandStep::discard;
+        char type=block=="minecraft:red_sand"?'r':'s';
+        if(seed && seed!=type)return SandStep::discard;
+        if(atSource){seed=type;return SandStep::observe;}
+        return seed==type && transferred?SandStep::resume:SandStep::discard;
+    }
+};
 inline constexpr size_t maxGateQueue=256;
 inline bool validSandQueue(std::string_view s){
     return s.size()<=maxGateQueue && s.find_first_not_of("sr")==std::string_view::npos;
 }
 inline bool queueSand(std::string& queue,bool red){
     if(!enabled(Feature::gatewaySand) || queue.size()>=maxGateQueue)return false;
+    queue.push_back(red?'r':'s');
+    return true;
+}
+inline bool queueEndSand(std::string& queue,bool red){
+    if(!enabled(Feature::endPortalSand) || queue.size()>=maxGateQueue)return false;
     queue.push_back(red?'r':'s');
     return true;
 }

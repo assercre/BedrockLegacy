@@ -21,7 +21,147 @@ struct Recording {
     }
     void finish(){finished=true;}
 };
+static void filterStress(){
+    State s;
+    auto noWrite=[](Mask){assert(false);return false;};
+    auto search=[&](std::string_view key){
+        s.search();
+        s.activate(ClearSearch,noWrite);
+        for(char c:key)s.type(c);
+    };
+    auto layout=Layout::place(500,420);
+    auto inspect=[&](Layout const& l){
+        int n=0;
+        for(int id=0;id<=UndoProfile;++id){
+            if(!s.shown(id))continue;
+            auto r=s.bounds(l,id);
+            assert(r.w>0 && r.h>0 && r.y>=0 && r.x>=0 && r.y+r.h<=l.h && r.x+r.w<=l.w);
+            assert(s.hit(l,r.x+r.w/2,r.y+r.h/2)==id);
+            if(row(id)){
+                ++n;
+                assert(!s.profiles);
+                if(s.only)assert(has(s.draft,features[id].id));
+                assert(matches(id,s.query));
+            }
+        }
+        if(s.filtered() && !s.profiles)assert(n==std::min(2*windowRows,s.count-2*s.offset));
+    };
+    s.begin(defaults);
+    for(int id=0;id<TabRestore;++id){
+        search(features[id].key);
+        int at=s.resultIndex(id);
+        assert(at>=0);
+        s.reveal(id);
+        assert(s.shown(id));
+        auto r=s.bounds(layout,id);
+        assert(s.hit(layout,r.x+r.w/2,r.y+r.h/2)==id);
+        s.activate(id,noWrite);
+        assert(s.draft==(defaults^bit(features[id].id)));
+        s.activate(id,noWrite);
+        assert(!s.dirty());
+    }
+    search("ss");
+    assert(s.resultIndex(int(Feature::endPortalSand))>=0 && s.resultIndex(int(Feature::gatewaySand))>=0);
+    search("zym");
+    assert(s.resultIndex(int(Feature::gatewayBlocks))>=0 && s.resultIndex(int(Feature::gatewaySand))>=0);
+    search("ysj");
+    assert(s.count>=3 && s.resultIndex(int(Feature::F13))>=0);
+    search("A1");assert(s.count==1 && s.results[0]==int(Feature::A1));
+    s.type('\b');assert(s.query=="a");s.type('\b');assert(!s.filtered() && s.editing);
+    search("z123456789012345678901234567890");
+    assert(s.query.size()==22 && !s.count);
+    s.step(1);s.horizontal(1);s.vertical(-1);assert(s.shown(s.focus));
+    assert(s.back() && !s.filtered() && !s.back() && !s.dirty());
+    s.begin(allFeatures);
+    assert(s.splitGate());
+    s.activate(EnabledOnly,noWrite);
+    assert(s.only && s.count==TabRestore && s.limit()==10);
+    for(float w:{190,240,320,360,412,500,640,960,1280})
+    for(float h:{120,160,180,220,254,300,360,540,720}){
+        auto l=Layout::place(w,h);
+        for(int top=0;top<=s.limit();++top){
+            s.scrollTo(top);
+            inspect(l);
+            s.scrollPress(l,s.barTop(l,top)+l.k*s.barHeight()/2);
+            assert(s.top()==top && s.grip>=0);
+            s.drag(l,0);assert(s.top()==0);
+            s.drag(l,h);assert(s.top()==s.limit());s.cancelPress();
+        }
+        s.activate(Presets,noWrite);inspect(l);assert(s.back());
+        search("a");inspect(l);s.activate(ClearSearch,noWrite);
+    }
+    s.jump(true);
+    // Removing the last result must keep keyboard focus inside the viewport.
+    while(s.count){
+        int n=s.count;
+        s.activate(s.focus,noWrite);
+        assert(s.count==n-1 && s.shown(s.focus));
+    }
+    assert(!s.draft && !s.limit());
+    s.activate(Presets,noWrite);s.activate(UndoProfile,noWrite);assert(!s.dirty());
+    for(int i=0;i<65536;++i){
+        auto mask=(Mask(i)*0xd1342543de82ef95ULL)&allFeatures;
+        s.begin(mask);
+        s.activate(Presets,noWrite);s.activate(SandProfile,noWrite);
+        assert(s.draft==((mask|bit(Feature::gatewaySand)|bit(Feature::endPortalSand))&~bit(Feature::gatewayBlocks)));
+        assert(!s.splitGate());
+        s.activate(Presets,noWrite);s.activate(UndoProfile,noWrite);
+        s.activate(Presets,noWrite);s.activate(MixedProfile,noWrite);
+        assert(s.splitGate() && s.draft==(mask|bit(Feature::endPortalSand)|bit(Feature::gatewaySand)|bit(Feature::gatewayBlocks)));
+        s.activate(Presets,noWrite);s.activate(UndoProfile,noWrite);
+        s.activate(Presets,noWrite);s.activate(DrawProfile,noWrite);
+        assert(s.draft==((mask|bit(Feature::gatewayBlocks))&~bit(Feature::gatewaySand)));
+        s.activate(Presets,noWrite);s.activate(AzaleaProfile,noWrite);
+        assert(s.draft==(bit(Feature::azalea)|bit(Feature::floweringAzalea)));
+        s.activate(Presets,noWrite);s.activate(UndoProfile,noWrite);
+        assert(!s.dirty());
+        s.activate(EnabledOnly,noWrite);
+        assert(s.count==std::popcount(mask));
+        s.jump(true);assert(s.shown(s.focus));
+        s.jump(false);s.wheel(-120);s.wheel(120);
+        assert(!s.top() && !s.dirty());
+    }
+    // Mix key navigation with edits, empty results, hidden rows and presets.
+    uint32_t seed=442006;
+    s.begin(defaults);
+    for(int k=0;k<500000;++k){
+        seed=seed*1664525+1013904223;
+        int d=(seed&0x8000)?1:-1;
+        switch(seed>>28){
+          case 0:s.wheel(d);break;
+          case 1:s.step(d);break;
+          case 2:s.vertical(d);break;
+          case 3:s.horizontal(d);break;
+          case 4:s.jump(d>0);break;
+          case 5:s.activate(EnabledOnly,noWrite);break;
+          case 6:s.activate(Presets,noWrite);break;
+          case 7:s.back();break;
+          case 8:s.search();s.type(char('a'+(seed%26)));break;
+          case 9:s.activate(TabRestore+int(seed%3),noWrite);break;
+          case 10:s.activate(d>0?AllOn:AllOff,noWrite);break;
+          case 11:s.activate(ClearSearch,noWrite);break;
+          case 12:if(s.profiles)s.activate(SandProfile+int(seed%(UndoProfile-SandProfile+1)),noWrite);break;
+          case 13:if(s.filtered() && s.count)s.activate(s.results[seed%s.count],noWrite);break;
+          default:if(s.focus!=Save && s.focus!=Cancel)s.activate(s.focus,noWrite);break;
+        }
+        assert(s.open && (s.draft&~allFeatures)==0);
+        assert(s.top()>=0 && (s.profiles || (!s.filtered() && s.page!=TabRestore) || s.top()<=s.limit()));
+        assert(s.shown(s.focus));
+        if(k%1000==0)inspect(layout);
+    }
+    s.begin(allFeatures);search("gateway");s.vertical(1);
+    Recording searchPaint;draw(layout,s,searchPaint);
+    std::ofstream("search-paint.json")<<searchPaint.display.dump();
+    s.activate(Presets,noWrite);
+    Recording presetPaint;draw(layout,s,presetPaint);
+    std::ofstream("presets-paint.json")<<presetPaint.display.dump();
+    assert(s.back());s.back();s.keyboard=false;s.hover=Save;
+    Recording gatePaint;draw(layout,s,gatePaint);
+    assert(gatePaint.display.dump().find("落沙走刷沙，丢出的方块物品抽奖")!=std::string::npos);
+    std::cout<<"PASS filters: all 44 keys, 81 screen sizes, 65536 preset masks and 500000 input events.\n";
+}
 int main(){
+    filterStress();
     assert(foreground("start_screen","start_screen",false));
     assert(foreground("start.start_screen","",false));
     assert(!foreground("start_screen","settings_screen",false));
@@ -173,7 +313,7 @@ int main(){
         s.begin(defaults);s.activate(page,write);
         int current=s.focus,visits=0;
         do{s.step(1);assert(visible(s.focus,page,s.first));++visits;}while(s.focus!=current && visits<=Close);
-        assert(visits==(page==TabRestore?45:page==TabFix?13:10));
+        assert(visits==(page==TabRestore?48:page==TabFix?16:13));
     }
     // Scrolling must not move the user's edits or leave an invisible target armed.
     s.begin(defaults);

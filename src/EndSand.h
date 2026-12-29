@@ -18,23 +18,35 @@ struct EndSandState {
     std::map<GateKey,PushedSand> pushes;
     std::map<int64_t,uint64_t> redirected;
     std::string outbound;
-    bool dirty=false;
-    uint64_t retry=0;
+    bool dirty=false,persisted=false,full=false;
+    EndSandFlow flow;
+    unsigned warning=0;
+    uint64_t nextNotice=0;
 };
 static EndSandState endSand;
 static std::string const endSandKey="BedrockLegacy:end-sand:v1";
 static void loadEndSand(LevelStorage& db){
     std::string data;
-    if(db.loadData(endSandKey,data,gateCategory) && validEndSandQueue(data))endSand.outbound=std::move(data);
+    if(db.loadData(endSandKey,data,gateCategory) && validEndSandQueue(data)){
+        endSand.outbound=std::move(data);
+        endSand.persisted=true;
+    }
 }
 static void saveEndSand(LevelStorage& db){
     if(!endSand.dirty || db.isShuttingDown())return;
-    if(endSand.outbound.empty())db.deleteData(endSandKey,gateCategory);
-    else db.saveData(endSandKey,std::string(endSand.outbound),gateCategory);
+    // Immediate piston throughput normally starts and ends on an empty
+    // queue. Avoid a database deletion every tick in that steady state.
+    if(!endSand.outbound.empty())db.saveData(endSandKey,std::string(endSand.outbound),gateCategory);
+    else if(endSand.persisted)db.deleteData(endSandKey,gateCategory);
+    endSand.persisted=!endSand.outbound.empty();
     endSand.dirty=false;
 }
 static bool emitEndSand(bool red,BlockPos const& portal,bool loose=false){
-    if(!queueEndSand(endSand.outbound,red,loose))return false;
+    if(!queueEndSand(endSand.outbound,red,loose)){
+        if(endSand.outbound.size()>=maxEndSandQueue)endSand.full=true;
+        return false;
+    }
+    if(endSand.outbound.size()==maxEndSandQueue)endSand.full=true;
     endSand.dirty=true;
     if(enabled(Feature::diagnostics))note("EndSand | accepted "+coords(portal)+" pending="+std::to_string(endSand.outbound.size()));
     return true;
@@ -105,8 +117,12 @@ static void watchEndSand(PistonBlockActor& arm,BlockSource& r){
 // actor. A raised stroke returns the original live entity to its input.
 static bool endSandContact(BlockSource& r,BlockPos const& pos,Actor& a){
     if(!enabled(Feature::endPortalSand) || a.mRemoved || a.isClientSide() ||
+       (endSand.heads.empty() && endSand.pushes.empty() && endSand.redirected.empty()) ||
        int(r.getDimensionId())!=0 || !a.isType(ActorType::FallingBlock) || !endAt(r,pos))return false;
-    auto const t=r.getLevel().getCurrentTick().tickID;
+    auto& level=r.getLevel();
+    if(level.isClientSide() || level.getLevelStorage().isShuttingDown())return false;
+    syncPending(level);
+    auto const t=level.getCurrentTick().tickID;
     auto& f=static_cast<FallingBlockActor&>(a);
     auto id=f.getOrCreateUniqueID();
     // End portals can consist of several touching cells. Guard the same
@@ -120,6 +136,9 @@ static bool endSandContact(BlockSource& r,BlockPos const& pos,Actor& a){
         auto const& seed=r.getBlock(offset(s.seed,{0,1,0})).getTypeName();
         if(!isSand(seed))return false;
         s.used=emitEndSand(seed=="minecraft:red_sand",pos);
+        // Collision callbacks run after ServerLevelTickEvent. Persist now:
+        // leaving this world need not be followed by another server tick.
+        if(s.used)saveEndSand(level.getLevelStorage());
         return s.used;
     }
     auto it=endSand.pushes.find({pos.x,pos.y+2,pos.z});
@@ -131,6 +150,7 @@ static bool endSandContact(BlockSource& r,BlockPos const& pos,Actor& a){
            !r.areChunksFullyLoaded(p.from,0) || !r.getBlock(p.from).isAir() ||
            !r.getBlock(offset(p.from,{0,-1,0})).canProvideFullSupport(1))return false;
         if(!emitEndSand(p.red,pos))return false;
+        saveEndSand(level.getLevelStorage());
         p.contact=true;
         endSand.redirected[id.rawID]=t;
         // Keep the *original* actor on this side. Transferring it as well
@@ -186,38 +206,62 @@ static void endSandStep(Level& level){
             }
         }else endSand.pushes.clear();
     }
-    if(!endSand.outbound.empty() && now>=endSand.retry){
-        endSand.retry=now+10;
-        if(auto dim=level.getDimension(2).lock()){
-            auto& r=dim->getBlockSourceFromMainChunkSource();
-            auto spawn=dim->getSpawnPos();
-            if(exitSimulated(r,spawn)){
-                auto grain=endSand.outbound.front();
-                auto type=redEndSand(grain)?"minecraft:red_sand":"minecraft:sand";
-                // A clear platform has three air blocks above its floor.
-                // Use the top one for loose sand without moving farm outputs.
-                if(looseEndSand(grain)){
-                    int limit=r.getMaxHeight();
-                    int height=looseSandHeight(spawn.y,limit,[&](int y){
-                        auto const& b=r.getBlock(BlockPos(spawn.x,y,spawn.z));
-                        if(b.isAir())return LandingCell::air;
-                        return isSand(b.getTypeName())?LandingCell::sand:LandingCell::blocked;
-                    });
-                    if(height>=limit){
-                        saveEndSand(level.getLevelStorage());
-                        return;
-                    }
-                    spawn.y=height;
-                }
-                auto* block=lookup(type);
-                if(block && block->getTypeName()==type && fallingSand(r,spawn,*block)){
-                    endSand.outbound.erase(0,1);
-                    endSand.dirty=true;
-                    endSand.retry=now+1;
-                    if(enabled(Feature::diagnostics))note("EndSand | sent "+std::string(type)+" to="+coords(spawn)+" left="+std::to_string(endSand.outbound.size()));
-                }
+    auto& q=endSand.outbound;
+    auto& flow=endSand.flow;
+    if(flow.due(q,now)){
+        auto dim=level.getDimension(2).lock();
+        // Check the destination chunk once, not once per incoming piston.
+        BlockSource* r=dim?&dim->getBlockSourceFromMainChunkSource():nullptr;
+        BlockPos base=dim?dim->getSpawnPos():BlockPos{0,0,0};
+        bool online=r && exitSimulated(*r,base);
+        std::optional<int> looseY;
+        Block const* types[2]{};
+        size_t emitted=0;
+        size_t sent=flow.drain(q,now,[&](char grain){
+            if(!online)return EndSandResult::offline;
+            BlockPos spawn=base;
+            if(looseEndSand(grain)){
+                // Stop at the first ceiling, even on a one-block landing.
+                int limit=r->getMaxHeight();
+                if(!looseY)looseY=looseSandHeight(base.y,limit,[&](int y){
+                    auto const& b=r->getBlock(BlockPos(base.x,y,base.z));
+                    if(b.isAir())return LandingCell::air;
+                    return isSand(b.getTypeName())?LandingCell::sand:LandingCell::blocked;
+                });
+                if(*looseY>=limit)return EndSandResult::blocked;
+                spawn.y=*looseY;
+            }else{
+                // Keep piston farm coordinates, including non-solid collectors.
+                auto const& b=r->getBlock(base);
+                if(!b.isAir() && !isSand(b.getTypeName()) && b._isSolid())return EndSandResult::blocked;
             }
-        }
+            auto red=redEndSand(grain);
+            auto type=red?"minecraft:red_sand":"minecraft:sand";
+            auto& block=types[red?1:0];
+            if(!block)block=lookup(type);
+            if(!block || block->getTypeName()!=type || !fallingSand(*r,spawn,*block))return EndSandResult::failed;
+            ++emitted;
+            if(enabled(Feature::diagnostics))note("EndSand | sent "+std::string(type)+" to="+coords(spawn)+
+                                                " left="+std::to_string(q.size()-emitted));
+            return EndSandResult::sent;
+        });
+        if(sent)endSand.dirty=true;
     }
+    // Escalate to full immediately. A fluctuating queue must not spam logs.
+    unsigned severity=endSand.full || q.size()>=maxEndSandQueue?2:q.size()>=maxEndSandQueue*3/4?1:0;
+    if(severity && (now>=endSand.nextNotice || (severity==2 && endSand.warning==1))){
+        auto reason=flow.status==EndSandResult::offline?"接收端未加载":
+                    flow.status==EndSandResult::blocked?"出口被堵":
+                    flow.status==EndSandResult::failed?"出沙失败":"进沙过快";
+        logger().warn(std::string("EndSand | 末地门队列")+(severity==2?"达到上限":"即将满载")+
+                      "，待发 "+std::to_string(q.size())+"/"+std::to_string(maxEndSandQueue)+
+                      "，"+reason+"，请先暂停刷沙机");
+        endSand.nextNotice=now+600;
+        endSand.warning=severity;
+    }else if(endSand.warning && q.size()<maxEndSandQueue/2){
+        logger().info("EndSand | 末地门队列已降至半载以下，待发 "+std::to_string(q.size()));
+        endSand.warning=0;
+    }
+    endSand.full=false;
     saveEndSand(level.getLevelStorage());
 }

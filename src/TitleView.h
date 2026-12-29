@@ -19,7 +19,9 @@ inline bool foreground(std::string_view view,std::string_view top,bool leaving){
     return !leaving && isTitle(view) && (top.empty() || isTitle(top));
 }
 enum Action : int {
-    None=-1, First=0, TabRestore=int(features.size()), TabGameplay, TabFix, AllOn, AllOff, Reset, Cancel, Save, Close, Entry, Scroll, End
+    None=-1, First=0, TabRestore=int(features.size()), TabGameplay, TabFix,
+    Search, EnabledOnly, AllOn, AllOff, Reset, Presets, Cancel, Save, Close, Entry, Scroll, End,
+    ClearSearch=End, SandProfile, MixedProfile, DrawProfile, AzaleaProfile, UndoProfile
 };
 constexpr bool row(int id){return id>=First && id<TabRestore;}
 static_assert(TabRestore==features.size());
@@ -149,6 +151,9 @@ struct Layout {
             return map({10.f,76.f+52*index,392,46});
         }
         switch(id){
+          case Search:return map({79,5,156,18});
+          case EnabledOnly:return map({239,5,66,18});
+          case Presets:return map({191,380,50,22});
           case Scroll:return map({393,56,9,292});
           case Entry:return entry;
           case Close:return map({383,5,22,18});
@@ -168,12 +173,45 @@ struct Layout {
         return None;
     }
 };
+// English config names are stable. Add initials from the panel labels and
+// common device names so a player can find both sand switches with "ss".
+inline constexpr std::string_view initials[]={
+    "xbjjqsg","jszlcsjkcm","ptdjhcjy","skddjhcjy","shzjmslj ysj","zlzjmslj ysj",
+    "jcljcfxj","zycmdjzk","ywlkhscj","yhdrstysjy gh","hjdhsdd","mfpjy",
+    "mdzymss shuasha","ydkqwxfk","ydkqpjy","qyhqt","hqxjcsmfk",
+    "stqc","ddswshsndbh","mdmtyjshxf","ldlqdxf","dlzsyehhqcm",
+    "fwjstzdmjm","swqsccsm","swqsczym","dlsjh10kpk","dlsjjg10k",
+    "dxsblnt","dclmczbh","hsgbszxf","jsdzzjhdbxzz","qybydsjy","qybdysj",
+    "hlnscqsc","rgsg","ynjsjpzx","xbhsdd","scsyssh","hyfjsdh tnt",
+    "mdcsmss mdmss shuasha","hpcddsyfk","mfhqsfk","zymsfk cj choujiang","sysbssw"
+};
+static_assert(std::size(initials)==features.size());
+inline bool matches(int id,std::string_view query){
+    if(query.empty() || initials[id].find(query)!=std::string_view::npos)return true;
+    std::string_view key=features[id].key;
+    if(key.size()<query.size())return false;
+    for(size_t i=0;i+query.size()<=key.size();i++){
+        size_t j=0;
+        while(j<query.size()){
+            char c=key[i+j];
+            if(c>='A' && c<='Z')c=char(c-'A'+'a');
+            if(c!=query[j])break;
+            ++j;
+        }
+        if(j==query.size())return true;
+    }
+    return false;
+}
 struct State {
     bool open=false,error=false;
     Mask draft{},baseline{};
     int focus=None,hover=None,pressed=None,page=TabRestore,first=0;
     float grip=-1;
-    bool keyboard=false;
+    bool keyboard=false,only=false,editing=false,profiles=false;
+    std::string query;
+    // Rebuild only on edits, never for individual draw calls or mouse moves.
+    std::array<int,TabRestore> results{};
+    int count=0,offset=0;
     void begin(Mask m){
         *this=State{};
         baseline=draft=m&allFeatures;
@@ -181,6 +219,8 @@ struct State {
     }
     void dismiss(){*this=State{};}
     bool dirty()const{return draft!=baseline;}
+    bool filtered()const{return !query.empty() || only;}
+    bool splitGate()const{return has(draft,Feature::gatewaySand) && has(draft,Feature::gatewayBlocks);}
     int highlight()const{return keyboard?focus:hover;}
     void mouseAt(int id){hover=id;keyboard=false;}
     bool press(int id){
@@ -193,59 +233,182 @@ struct State {
         return prior==id?id:None;
     }
     void cancelPress(){pressed=None;grip=-1;}
+    int top()const{return filtered()?offset:first;}
+    int limit()const{
+        if(profiles)return 0;
+        if(filtered())return std::max(0,(count+1)/2-windowRows);
+        return page==TabRestore?maxScroll:0;
+    }
+    float barHeight()const{return Layout::track*windowRows/(windowRows+limit());}
+    float barTop(Layout const& l,int start)const{
+        return l.thumbTop(0)+l.k*Layout::track*start/(windowRows+limit());
+    }
+    int resultIndex(int id)const{
+        for(int i=0;i<count;++i)if(results[i]==id)return i;
+        return -1;
+    }
+    bool shown(int id)const{
+        if(id==Scroll)return limit()>0;
+        if(id==ClearSearch)return !query.empty();
+        if(id>=SandProfile && id<=UndoProfile)return profiles;
+        if(!row(id))return id>=TabRestore && id<=Close;
+        if(profiles)return false;
+        if(!filtered())return visible(id,page,first);
+        int i=resultIndex(id);
+        return i>=offset*2 && i<(offset+windowRows)*2;
+    }
+    Rect bounds(Layout const& l,int id)const{
+        if(id==ClearSearch)return l.map({216,5,18,18});
+        if(id>=SandProfile && id<=UndoProfile)return l.map({10,79.f+52*(id-SandProfile),392,46});
+        if(row(id) && filtered()){
+            int i=resultIndex(id)-2*offset;
+            if(i<0 || i>=2*windowRows)return {};
+            return l.map({10.f+193*(i%2),73.f+23*(i/2),187,21});
+        }
+        return l.control(id,first);
+    }
+    int hit(Layout const& l,float x,float y)const{
+        if(!l.k)return None;
+        if(!open)return l.entry.hit(x,y)?Entry:None;
+        if(shown(ClearSearch) && bounds(l,ClearSearch).hit(x,y))return ClearSearch;
+        if(shown(Scroll) && l.control(Scroll).hit(x,y))return Scroll;
+        for(int i=TabRestore;i<=Close;++i)if(l.control(i).hit(x,y))return i;
+        if(profiles){
+            for(int i=SandProfile;i<=UndoProfile;++i)if(bounds(l,i).hit(x,y))return i;
+        }else if(filtered()){
+            for(int i=offset*2;i<std::min(count,(offset+windowRows)*2);++i)
+                if(bounds(l,results[i]).hit(x,y))return results[i];
+        }else return l.hit(true,x,y,page,first);
+        return None;
+    }
+    void refresh(bool reset=true){
+        count=0;
+        if(filtered()){
+            for(int i=0;i<TabRestore;++i){
+                int id=order[i];
+                if((!only || has(draft,features[id].id)) && matches(id,query))results[count++]=id;
+            }
+        }
+        offset=reset?0:std::min(offset,limit());
+        hover=None;cancelPress();
+    }
+    void search(){
+        profiles=false;editing=true;keyboard=true;focus=Search;
+        cancelPress();
+    }
+    void type(char c){
+        if(!open || !editing)return;
+        if(c>='A' && c<='Z')c=char(c-'A'+'a');
+        if(c=='\b'){
+            if(!query.empty())query.pop_back();
+        }else if(((c>='a' && c<='z') || (c>='0' && c<='9')) && query.size()<22)query+=c;
+        else return;
+        keyboard=true;
+        refresh();
+    }
+    bool back(){
+        if(profiles){profiles=false;focus=Presets;}
+        else if(editing || filtered()){editing=only=false;query.clear();refresh();focus=Search;}
+        else return false;
+        cancelPress();hover=None;
+        return true;
+    }
     void reveal(int id){
-        if(row(id) && pageOf(id)==TabRestore && !visible(id,TabRestore,first)){
+        if(filtered()){
+            int i=resultIndex(id);
+            if(i>=0)offset=std::clamp(offset,std::max(0,i/2-windowRows+1),std::min(i/2,limit()));
+        }else if(row(id) && pageOf(id)==TabRestore && !visible(id,TabRestore,first)){
             int i=positions[id].index;
             first=std::clamp(first,std::max(0,i-windowRows+1),std::min(i,maxScroll));
         }
     }
-    void scrollTo(int offset,bool byKey=false){
-        if(!open || page!=TabRestore)return;
-        first=std::clamp(offset,0,maxScroll);
+    void scrollTo(int line,bool byKey=false){
+        if(!open || !limit())return;
         keyboard=byKey;hover=None;pressed=None;
+        if(filtered()){
+            offset=std::clamp(line,0,limit());
+            if(row(focus)){
+                int i=resultIndex(focus);
+                int y=std::clamp(i/2,offset,offset+windowRows-1);
+                focus=results[std::min(2*y+(i&1),count-1)];
+            }
+            return;
+        }
+        first=std::clamp(line,0,maxScroll);
         if(row(focus)){
             auto p=positions[focus];
-            int top=firstRow(p.column,first);
-            focus=slot(p.column,std::clamp(p.index,top,top+windowRows-1));
+            int start=firstRow(p.column,first);
+            focus=slot(p.column,std::clamp(p.index,start,start+windowRows-1));
         }
     }
     void wheel(int data){
-        if(!open || page!=TabRestore || !data)return;
+        if(!open || !limit() || !data)return;
         cancelPress();
-        scrollTo(first+(data>0?-1:1));
+        scrollTo(top()+(data>0?-1:1));
     }
     void scrollPress(Layout const& l,float y){
         cancelPress();
-        if(!open || page!=TabRestore || !l.k)return;
+        if(!open || !limit() || !l.k)return;
         auto bar=l.control(Scroll);
-        if(y<bar.y+l.k*Layout::arrow)scrollTo(first-1);
-        else if(y>=bar.y+bar.h-l.k*Layout::arrow)scrollTo(first+1);
+        if(y<bar.y+l.k*Layout::arrow)scrollTo(top()-1);
+        else if(y>=bar.y+bar.h-l.k*Layout::arrow)scrollTo(top()+1);
         else{
-            float pos=(y-l.thumbTop(first))/l.k;
-            grip=pos>=0 && pos<Layout::thumb?pos:Layout::thumb*.5f;
+            float pos=(y-barTop(l,top()))/l.k;
+            grip=pos>=0 && pos<barHeight()?pos:barHeight()*.5f;
             drag(l,y);
         }
     }
     void drag(Layout const& l,float y){
-        if(grip<0 || !l.k)return;
-        auto pos=((y-l.thumbTop(0))/l.k-grip)/Layout::travel;
-        scrollTo(int(std::lround(std::clamp(pos,0.f,1.f)*maxScroll)));
+        if(grip<0 || !l.k || !limit())return;
+        auto pos=((y-l.thumbTop(0))/l.k-grip)/(Layout::track-barHeight());
+        scrollTo(int(std::lround(std::clamp(pos,0.f,1.f)*limit())));
     }
     void jump(bool bottom){
-        if(!open || page!=TabRestore)return;
+        if(!open || profiles || (!filtered() && page!=TabRestore))return;
+        editing=false;keyboard=true;
+        cancelPress();scrollTo(bottom?limit():0,true);
+        if(filtered()){
+            focus=count?results[bottom?count-1:0]:Search;
+            return;
+        }
         int col=row(focus)?positions[focus].column:0;
-        cancelPress();scrollTo(bottom?maxScroll:0,true);
         focus=slot(col,bottom?columnRows[col]-1:0);
     }
     void step(int d){
-        keyboard=true;
-        do{focus=order[(placeOf(focus)+d+Close)%Close];}while(!onPage(focus,page));
+        keyboard=true;editing=false;
+        if(profiles){
+            if(!row(focus) && focus>=TabRestore && focus<Close){
+                if((d>0 && focus==Save) || (d<0 && focus==TabRestore))
+                    focus=d>0?SandProfile:UndoProfile;
+                else focus+=d;
+            }else if(d>0 && focus==UndoProfile)focus=TabRestore;
+            else if(d<0 && focus==SandProfile)focus=Save;
+            else focus+=d;
+            return;
+        }
+        do{focus=order[(placeOf(focus)+d+Close)%Close];}
+        while(row(focus) && (filtered()?resultIndex(focus)<0:!onPage(focus,page)));
         reveal(focus);
     }
     void vertical(int d){
-        keyboard=true;
+        keyboard=true;editing=false;
+        if(profiles){
+            if(focus>=SandProfile && focus<=UndoProfile)
+                focus=focus==SandProfile && d<0?page:focus==UndoProfile && d>0?Presets:focus+d;
+            else focus=d>0?SandProfile:UndoProfile;
+            return;
+        }
+        if(filtered()){
+            if(!count){focus=focus==Search?EnabledOnly:Search;return;}
+            if(row(focus)){
+                int i=resultIndex(focus)+2*d;
+                focus=i<0?Search:i>=count?Save:results[i];
+            }else focus=results[d>0?0:count-1];
+            reveal(focus);
+            return;
+        }
         if(!row(focus)){
-            bool tabs=focus>=TabRestore && focus<=TabFix;
+            bool tabs=focus>=TabRestore && focus<=EnabledOnly;
             if(tabs && d<0){focus=Save;return;}
             if(!tabs && d>0){focus=page;return;}
             if(page==TabRestore){
@@ -268,10 +431,13 @@ struct State {
         }
     }
     void horizontal(int d){
-        keyboard=true;
+        keyboard=true;editing=false;
         constexpr int tabs=TabFix-TabRestore+1;
         if(focus>=TabRestore && focus<=TabFix)focus=TabRestore+(focus-TabRestore+d+tabs)%tabs;
-        else if(row(focus) && page==TabRestore){
+        else if(row(focus) && filtered()){
+            int i=resultIndex(focus)^1;
+            if(i<count)focus=results[i];
+        }else if(row(focus) && page==TabRestore){
             auto p=positions[focus];
             focus=slot(1-p.column,p.index-firstRow(p.column,first)+firstRow(1-p.column,first));
         }else if(row(focus))focus=page;
@@ -286,18 +452,40 @@ struct State {
             else error=true;
             return;
         }
+        if(id==Search){search();return;}
+        editing=false;
         if(id>=TabRestore && id<=TabFix){
-            page=id;focus=id;hover=None;cancelPress();return;
+            page=id;focus=id;profiles=only=false;query.clear();refresh();return;
         }
-        if(row(id)){
-            if(!visible(id,page,first))return;
-            draft^=bit(features[id].id);
+        if(id==ClearSearch){query.clear();refresh();search();return;}
+        if(id==EnabledOnly){
+            profiles=false;only=!only;focus=id;refresh();return;
         }
+        if(id==Presets){
+            profiles=!profiles;focus=profiles?SandProfile:Presets;
+            hover=None;cancelPress();return;
+        }
+        if(!shown(id))return;
+        if(row(id))draft^=bit(features[id].id);
         else if(id==Reset)draft=defaults;
         else if(id==AllOn)draft=allFeatures;
         else if(id==AllOff)draft=0;
+        else if(id==SandProfile)draft=(draft|bit(Feature::gatewaySand)|bit(Feature::endPortalSand)) & ~bit(Feature::gatewayBlocks);
+        else if(id==MixedProfile)draft|=bit(Feature::gatewayBlocks)|bit(Feature::gatewaySand)|bit(Feature::endPortalSand);
+        else if(id==DrawProfile)draft=(draft|bit(Feature::gatewayBlocks)) & ~bit(Feature::gatewaySand);
+        else if(id==AzaleaProfile)draft=bit(Feature::azalea)|bit(Feature::floweringAzalea);
+        else if(id==UndoProfile)draft=baseline;
         else return;
+        if(profiles){
+            profiles=only=false;query.clear();refresh();
+            if(id>=SandProfile && id<=UndoProfile)id=Presets;
+        }
         focus=id;error=false;
+        if(only){
+            int was=resultIndex(id);
+            refresh(false);
+            if(row(id))focus=count?results[std::min(was,count-1)]:EnabledOnly;
+        }
     }
 };
 // A renderer implements fill(), text() and finish(). The same primitives are
@@ -342,52 +530,82 @@ void draw(Layout const& l, State const& s, Paint& p,bool saved=false){
     box({2,2,408,1},0x777d7e);
     box({2,27,408,1},dark);
     box({10,8,3,13},green);
-    txt(l.map({19,4,83,21}),"额外设置",white,1.15f);
-    txt(l.map({90,5,145,19}),"基岩版生电",0xc4cccf,.9f);
-    auto count=std::to_string(std::popcount(s.draft))+" / "+std::to_string(features.size());
-    txt(l.map({264,4,114,21}),(s.dirty()?"未保存   ":"已开启   ")+count,s.dirty()?amber:green,.9f,true);
+    txt(l.map({19,4,56,21}),"额外设置",white,1.1f);
+    auto field=l.control(Search);
+    slab(field,s.editing || hover==Search?green:0x60686a);
+    box({80,6,154,16},0x171b1c);
+    std::string searchText=s.query;
+    if(s.editing)searchText+="|";
+    if(searchText.empty())searchText="搜索键名 / 拼音首字母  Ctrl+F";
+    txt(l.map({84,5,145,18}),searchText,s.editing || !s.query.empty()?white:0xb8c0c1,.83f);
+    if(!s.query.empty())txt(s.bounds(l,ClearSearch),"×",hover==ClearSearch?amber:white,.96f,true);
+    auto enabledBtn=l.control(EnabledOnly);
+    slab(enabledBtn,hover==EnabledOnly?0x51664f:s.only?0x357920:0x24282a);
+    txt(enabledBtn,s.only?"✓ 只看开启":"只看开启",s.only?green:white,.88f,true);
+    auto count=std::to_string(std::popcount(s.draft))+"/"+std::to_string(features.size());
+    txt(l.map({307,4,74,21}),(s.dirty()?"草稿 ":"开启 ")+count,s.dirty()?amber:green,.84f,true);
     auto close=l.control(Close);
     if(hover==Close)slab(close,0xb63636);
     txt(close,"×",white,1.17f,true);
     constexpr char const* tabs[]={"特性恢复","本体修改","问题修复"};
     for(int i=TabRestore;i<=TabFix;++i){
         auto r=l.control(i);
-        bool active=s.page==i,hot=hover==i;
+        bool active=!s.filtered() && !s.profiles && s.page==i,hot=hover==i;
         slab(r,hot?0x51664f:active?0x365333:0x393e41);
         slab({r.x,r.y+r.h-2*l.k,r.w,2*l.k},active?green:hot?0xa1ae9d:dark);
         txt(r,tabs[i-TabRestore],active?0xb5fa92:white,.98f,true);
     }
-    if(s.page!=TabRestore){
+    if(s.profiles){
+        txt(l.map({11,56,390,21}),"选择配置预设，保存后生效。按 Esc 返回。",green,.94f);
+        constexpr char const* labels[]={"双门刷沙","刷沙与抽奖同开","折跃门抽奖","仅杜鹃花丛","撤销这次的全部改动"};
+        constexpr char const* desc[]={
+            "开末地门、折跃门刷沙，关折跃门刷方块。保留其余设置。",
+            "开两种刷沙和折跃门抽奖。落沙走刷沙，从背包丢方块抽奖。",
+            "开折跃门刷方块，关折跃门刷沙。末地门和其余设置不变。",
+            "只开普通与盛开的杜鹃花丛挤压，其余 42 项全部关闭。",
+            "还原打开本面板时的 44 项选择。"
+        };
+        for(int i=SandProfile;i<=UndoProfile;++i){
+            auto r=s.bounds(l,i);
+            slab(r,i==hover?0x4a5c49:0x353b3e);
+            txt({r.x+9*l.k,r.y+4*l.k,374*l.k,20*l.k},labels[i-SandProfile],i==AzaleaProfile?amber:white);
+            txt({r.x+9*l.k,r.y+24*l.k,374*l.k,20*l.k},desc[i-SandProfile],0xdce3e4,.87f);
+        }
+    }else if(s.filtered()){
+        txt(l.map({11,55,379,17}),"跨分类筛选   "+std::to_string(s.count)+" 项     点击分类或按 Esc 返回",green,.87f);
+        if(!s.count)txt(l.map({10,169,392,28}),"没有匹配的开关，试试清空搜索或取消只看开启。",white,.95f,true);
+    }else if(s.page!=TabRestore){
         txt(l.map({11,57,145,15}),s.page==TabGameplay?"玩法调整":"传送、战利品与树场",green,.92f);
         box({102,64,101,1},0x454c4e);
-    }else{
+    }
+    if(s.limit()){
         auto track=l.control(Scroll);
         slab(track,0x171b1c);
         float u=l.k;
         bool hot=hover==Scroll || s.grip>=0;
-        Rect knob{track.x,l.thumbTop(s.first),track.w,Layout::thumb*u};
+        Rect knob{track.x,s.barTop(l,s.top()),track.w,s.barHeight()*u};
         slab(knob,hot?0x95b38a:0x687174);
         slab({knob.x+u,knob.y+u,knob.w-2*u,knob.h-3*u},hot?0x719b63:0x51595c);
         for(int i=-1;i<=1;++i)
             slab({knob.x+2*u,knob.y+knob.h/2+3*i*u,5*u,u},hot?white:0xb5bdbf);
         for(int j=0;j<3;++j){
-            box({397.f-j,59.f+j,1.f+2*j,1},s.first?white:0x566062);
-            box({397.f-j,344.f-j,1.f+2*j,1},s.first<maxScroll?white:0x566062);
+            box({397.f-j,59.f+j,1.f+2*j,1},s.top()?white:0x566062);
+            box({397.f-j,344.f-j,1.f+2*j,1},s.top()<s.limit()?white:0x566062);
         }
     }
     for(int i=0;i<TabRestore;++i){
-        if(!visible(i,s.page,s.first))continue;
+        if(!s.shown(i))continue;
         auto const& f=features[i];
-        auto r=l.control(i,s.first);
-        bool wide=s.page!=TabRestore;
-        if(!wide && listRows[s.first][i].heading){
+        auto r=s.bounds(l,i);
+        bool wide=!s.filtered() && s.page!=TabRestore;
+        if(!s.filtered() && !wide && listRows[s.first][i].heading){
             auto& group=groups[positions[i].group];
             auto x=10.f+193*positions[i].column, y=listRows[s.first][i].y-16;
             txt(l.map({x+1,y,99,15}),group.label,group.caution?amber:green,.92f);
             box({x+94,y+7,93,1},0x454c4e);
         }
         bool active=has(s.draft,f.id),hot=i==hover;
-        int stripe=wide?i:positions[i].index;
+        int stripe=s.filtered()?s.resultIndex(i)/2:wide?i:positions[i].index;
         U c=hot?0x4a5c49:(stripe%2?0x313639:0x373d40);
         slab(r,hot?U(0xc0f5a4):c);
         slab({r.x+l.k,r.y+l.k,r.w-2*l.k,r.h-2*l.k},c);
@@ -404,32 +622,42 @@ void draw(Layout const& l, State const& s, Paint& p,bool saved=false){
         slab({knob,sw.y+l.k,11*l.k,10*l.k},0xacb1b3);
         slab({knob,sw.y+l.k,11*l.k,8*l.k},white);
     }
-    if(s.page==TabGameplay){
+    if(!s.profiles && !s.filtered() && s.page==TabGameplay){
         box({10,185,392,83},0x303537);
         txt(l.map({18,191,378,16}),"基础伤害为 6 点时",green,.92f);
         txt(l.map({18,209,378,16}),"简单 4 点     普通 6 点     困难 9 点",white,.92f);
         txt(l.map({18,227,378,16}),"按攻击来源计算，护甲、抗性和免疫仍由游戏结算。",0xc5d0d2,.84f);
         txt(l.map({18,245,378,16}),"尸体清除不影响玩家、末影龙和凋灵的死亡流程。",0xc5d0d2,.84f);
-    }else if(s.page==TabFix){
+    }else if(!s.profiles && !s.filtered() && s.page==TabFix){
         txt(l.map({16,332,380,17}),"五个修复可独立启用。建议先用世界副本测试树场。",0xc5d0d2,.85f);
     }
     box({10,354,392,20},0x181c1e);
     std::string hint="应用于本机主持的世界，下次进入世界时生效。";
-    if(s.page==TabRestore){
+    if(s.profiles)hint="选择预设只修改草稿。取消将放弃本次所有修改。";
+    else if(s.filtered()){
+        hint="下方全开、全关与恢复默认对所有分类生效。";
+        if(row(hover) && s.shown(hover))hint=features[hover].help;
+    }else if(s.page==TabRestore){
         hint="滚轮上下浏览，或拖动右侧滑块。保存后重新进入世界生效。";
         if(row(hover) && visible(hover,s.page,s.first))hint=features[hover].help;
         if(hover==Scroll || s.grip>=0)hint="左列 "+std::to_string(firstRow(0,s.first)+1)+"–"+std::to_string(firstRow(0,s.first)+windowRows)+" / "+std::to_string(columnRows[0])+"    右列 "+std::to_string(firstRow(1,s.first)+1)+"–"+std::to_string(firstRow(1,s.first)+windowRows)+" / "+std::to_string(columnRows[1]);
     }
+    if(s.editing || hover==Search)hint="搜索全部分类，例如 ss 刷沙、ysj 药水箭、A1 或 gateway。";
+    if(hover==EnabledOnly)hint="只看各分类中已开启的项目，关闭后会从筛选结果移除。";
+    if(hover==Presets)hint="刷沙、折跃门抽奖、仅杜鹃花丛或撤销本次全部修改。";
+    bool split=s.splitGate() && !s.profiles && !s.editing &&
+        (hover==int(Feature::gatewaySand) || hover==int(Feature::gatewayBlocks) || hover==Save || hover==None);
+    if(split)hint="折跃门两项已开启。落沙走刷沙，丢出的方块物品抽奖。";
     if(hover==AllOn)hint="打开全部 44 项，含无限方块与破基岩。";
     if(hover==AllOff)hint="关闭全部 44 项，已发生的世界变化不会回滚。";
     if(hover==Reset)hint="开启常规 11 项，关闭 33 项可选功能。";
     if(hover==Cancel||hover==Close)hint="放弃这次修改，返回开始界面。";
     if(s.error)hint="保存失败，请检查配置文件和写入权限后重试。";
-    txt(l.map({16,354,382,20}),hint,s.error?0xff9b91:0xdce3e4,.88f);
-    constexpr char const* buttons[]={"全开","全关","恢复默认","取消","保存并返回"};
+    txt(l.map({16,354,382,20}),hint,s.error?0xff9b91:split?amber:0xdce3e4,.88f);
+    constexpr char const* buttons[]={"全开","全关","恢复默认","预设","取消","保存并返回"};
     for(int i=AllOn;i<=Save;++i){
         auto r=l.control(i);
-        bool primary=i==Save,hot=i==hover;
+        bool primary=i==Save || (i==Presets && s.profiles),hot=i==hover;
         if(primary||hot)bevel(r,hot?0x428c2c:0x357920,0x87cf5e,0x204c15,l.k);
         else bevel(r,0xd2d6d7,0xf8f8f8,0x888f93,l.k);
         r.y-=l.k;

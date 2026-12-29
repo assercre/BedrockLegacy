@@ -108,6 +108,7 @@ static_assert(sizeof(DeathTickingComponent)==4);
 #include <mc/world/level/Tick.h>
 #include <map>
 #include "Rules.h"
+#include "GateRouting.h"
 #include "Settings.h"
 #ifdef LL_PLAT_C
 #include "TitleMenu.h"
@@ -141,7 +142,7 @@ static bool settings(){
     fs::create_directories(settingsFile.parent_path());
     if(!upgradeFeatures(settingsFile))logger().warn("Read-only config, using in-memory defaults for missing options");
     loadFeatures(settingsFile);
-    logger().info("BedrockLegacy 0.5.6 | active mask "+std::to_string(activeFeatures.load()));
+    logger().info("BedrockLegacy 0.5.7 | active mask "+std::to_string(activeFeatures.load()));
     return true;
 }
 static std::string stringAt(Json::Value const& obj,char const* name){
@@ -348,13 +349,13 @@ static void correctTradeDiscount(Actor& a){
     if(enabled(Feature::diagnostics))note("D6 | low tier "+std::to_string(corrected));
 }
 static void findRide(Actor&,BlockSource&);
-static bool collectAtGate(Actor&,BlockSource&);
 LL_TYPE_INSTANCE_HOOK(ActorTick,ll::memory::HookPriority::Normal,Actor,&Actor::tick,bool,BlockSource& reg){
+    // Read the menu selection once. Skip rider checks on unmounted mobs.
+    if(mRemoved || isClientSide())return origin(reg);
+    const Mask flags=activeFeatures.load(std::memory_order_relaxed);
     auto const kind=getEntityTypeId();
-    if(enabled(Feature::gatewayBlocks) && (kind==ActorType::ItemEntity || kind==ActorType::FallingBlock || isPlayer()) &&
-       collectAtGate(*this,reg))return false;
-    if(!mRemoved && !isClientSide() && (enabled(Feature::riderPortal)||enabled(Feature::riderGateway)))findRide(*this,reg);
-    if(kind==ActorType::Shulker && enabled(Feature::D1) && !mRemoved && !isClientSide() && !getVehicle() && isAlive()){
+    if((flags&(bit(Feature::riderPortal)|bit(Feature::riderGateway))) && hasPassenger())findRide(*this,reg);
+    if(kind==ActorType::Shulker && has(flags,Feature::D1) && !mRemoved && !getVehicle() && isAlive()){
         auto const t=getLevel().getCurrentTick().tickID;
         if(t%10==0 && pistonHead(reg.getBlock(BlockPos(getPosition())))){
             if(!mInvulnerable && mInvulnerableTime<=0 && !mWasHurtThisTick){
@@ -368,21 +369,22 @@ LL_TYPE_INSTANCE_HOOK(ActorTick,ll::memory::HookPriority::Normal,Actor,&Actor::t
             }
         }
     }
-    if(kind==ActorType::WitherBoss && !mRemoved && !isClientSide() && isAlive()){
+    if(kind==ActorType::WitherBoss && !mRemoved && isAlive()){
         auto& w=*static_cast<WitherBoss*>(static_cast<Actor*>(this));
         if(w.mSpawningFrames<=0){
             if(enabled(Feature::witherBreak) && w.mDestroyBlocksTick>10)w.mDestroyBlocksTick=w.mDestroyBlocksTick==20?10:9;
             if(enabled(Feature::witherHits) && w.mInvulnerableTime>10)w.mInvulnerableTime=10;
         }
     }
-    if(enabled(Feature::D6) && kind==ActorType::VillagerV2 && !mRemoved && !isClientSide())correctTradeDiscount(*this);
-    if(enabled(Feature::campfireXP) && kind==ActorType::Experience && !mRemoved && !isClientSide()){
+    if(kind==ActorType::VillagerV2 && has(flags,Feature::D6) && !mRemoved)correctTradeDiscount(*this);
+    if(kind==ActorType::Experience && has(flags,Feature::campfireXP) && !mRemoved){
         auto const& v=getPosition();
         BlockPos pos{int(std::floor(v.x)),int(std::floor(v.y)),int(std::floor(v.z))};
+        if(v.y-pos.y>0.51f)return origin(reg);
         auto const& b=reg.getBlock(pos);
-        if(isFire(b.getTypeName()) && v.y-pos.y<=0.51f &&
+        if(isFire(b.getTypeName()) &&
            !b.getState<bool>(VanillaStates::Extinguished()).value_or(true)){
-            note("Campfire | removed XP orb");
+            if(has(flags,Feature::diagnostics))note("Campfire | removed XP orb");
             remove();
             return false;
         }
@@ -510,7 +512,8 @@ public:
             INSTALL(FastDeath,enabled(Feature::instantDeath));
             INSTALL(BookLevel,enabled(Feature::D4));
             INSTALL(ItemUse,enabled(Feature::gatewayBlocks)||enabled(Feature::D5)||enabled(Feature::pickleBedrock));
-            INSTALL(ActorTick,enabled(Feature::gatewayBlocks)||enabled(Feature::D1)||enabled(Feature::riderGateway)||enabled(Feature::riderPortal)||enabled(Feature::campfireXP)||enabled(Feature::D6)||enabled(Feature::witherBreak)||enabled(Feature::witherHits));
+            INSTALL(GateTransfer,enabled(Feature::gatewayBlocks));
+            INSTALL(ActorTick,enabled(Feature::D1)||enabled(Feature::riderGateway)||enabled(Feature::riderPortal)||enabled(Feature::campfireXP)||enabled(Feature::D6)||enabled(Feature::witherBreak)||enabled(Feature::witherHits));
             INSTALL(ShotPortal,enabled(Feature::projectilePortal));
 
 

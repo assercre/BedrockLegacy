@@ -191,7 +191,7 @@ static void loadRideLinks(LevelStorage& db){
     }
 }
 static void findRide(Actor& a,BlockSource& r){
-    if(!a.hasPassenger() || a.isClientSide() || !mountFor(a))return;
+    if(!mountFor(a))return; // ActorTick checks side and passengers first.
     auto const& box=a.getAABB();
     auto lo=BlockPos(box.min),hi=BlockPos(box.max);
     for(int y=lo.y;y<=hi.y && y<=lo.y+4;y++)for(int x=lo.x;x<=hi.x && x<=lo.x+4;x++)

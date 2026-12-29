@@ -130,6 +130,9 @@ if __name__ == "__main__":
             "/Fe:rules.exe", ROOT / "tests/rules.cpp")
         run(BUILD / "rules.exe")
         run("clang-cl.exe", "/nologo", "/std:c++20", "/EHsc", "/MD", "/O2", "/utf-8",
+            "/Fe:gate_stress.exe", ROOT / "tests/gate_stress.cpp")
+        run(BUILD / "gate_stress.exe")
+        run("clang-cl.exe", "/nologo", "/std:c++20", "/EHsc", "/MD", "/O2", "/utf-8",
             "/Fe:arrow_stress.exe", ROOT / "tests/arrow_stress.cpp")
         run(BUILD / "arrow_stress.exe")
         dependency = json.loads((ROOT / "dependencies.json").read_text())["json.zip"]

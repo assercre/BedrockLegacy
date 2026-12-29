@@ -106,8 +106,12 @@ inline bool queueSand(std::string& queue,bool red){
 }
 // Lowercase entries keep the original piston delivery height. Uppercase
 // entries carry a gravity block which still has to fall on the End side.
+// Separate from gateway cooldown queues. Each character is still the v1
+// wire format, so smaller queues from existing worlds need no conversion.
+inline constexpr size_t maxEndSandQueue=4096;
+inline constexpr size_t endSandBatch=8;
 inline bool validEndSandQueue(std::string_view s){
-    return s.size()<=maxGateQueue && s.find_first_not_of("srSR")==std::string_view::npos;
+    return s.size()<=maxEndSandQueue && s.find_first_not_of("srSR")==std::string_view::npos;
 }
 enum class LandingCell { air, sand, blocked };
 // Keep loose sand in the first air pocket above the deposit. Leave the
@@ -123,10 +127,31 @@ inline int looseSandHeight(int base,int limit,CellAt cellAt){
 inline bool looseEndSand(char c){return c=='S' || c=='R';}
 inline bool redEndSand(char c){return c=='r' || c=='R';}
 inline bool queueEndSand(std::string& queue,bool red,bool loose=false){
-    if(!enabled(Feature::endPortalSand) || queue.size()>=maxGateQueue)return false;
+    if(!enabled(Feature::endPortalSand) || queue.size()>=maxEndSandQueue)return false;
     queue.push_back(loose?(red?'R':'S'):(red?'r':'s'));
     return true;
 }
+enum class EndSandResult { sent, blocked, offline, failed };
+struct EndSandFlow {
+    uint64_t retry=0;
+    EndSandResult status=EndSandResult::sent;
+    bool due(std::string const& q,uint64_t now)const{return !q.empty() && now>=retry;}
+    template<class Emit>
+    size_t drain(std::string& q,uint64_t now,Emit emit){
+        if(!due(q,now))return 0;
+        // Snapshot this tick's batch. New arrivals during a spawn cannot
+        // increase the budget. Commit only the successful prefix, once.
+        size_t limit=q.size()<endSandBatch?q.size():endSandBatch;
+        size_t n=0;
+        for(;n<limit;++n){
+            status=emit(char(q[n]));
+            if(status!=EndSandResult::sent)break;
+        }
+        if(n)q.erase(0,n);
+        retry=now+(status==EndSandResult::sent?1:status==EndSandResult::offline?5:2);
+        return n;
+    }
+};
 inline float difficultyHit(float damage,int difficulty){
     if(!std::isfinite(damage) || damage<=0.f)return damage;
     if(difficulty==0)return 0.f;

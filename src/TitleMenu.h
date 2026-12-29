@@ -114,10 +114,10 @@ class Menu {
         if(!moving)cursor(x,y);
         if(state.open && id==MouseAction::ActionWheel){
             e.cancel();
-            if(state.page==TabRestore && layout.map({0,0,Layout::width,Layout::height}).hit(x,y)){
+            if(state.limit() && layout.map({0,0,Layout::width,Layout::height}).hit(x,y)){
                 // Bedrock delivers signed wheel data. A notch moves one item on each side.
                 state.wheel(e.buttonData());
-                state.hover=layout.hit(true,x,y,state.page,state.first);
+                state.hover=state.hit(layout,x,y);
             }
             return;
         }
@@ -126,10 +126,10 @@ class Menu {
             state.drag(layout,y);
             if(release)state.cancelPress();
             px=x;py=y;known=true;
-            state.mouseAt(layout.hit(true,x,y,state.page,state.first));
+            state.mouseAt(state.hit(layout,x,y));
             return;
         }
-        int hit=layout.hit(state.open,x,y,state.page,state.first);
+        int hit=state.hit(layout,x,y);
         if(moving || left){
             known=true;px=x;py=y;
             if(left || e.dx()!=0 || e.dy()!=0)state.mouseAt(hit);
@@ -161,8 +161,18 @@ class Menu {
         captured.set(code);
         if(!state.open){activate(Entry);state.keyboard=true;return;}
         state.cancelPress();
+        bool ctrl=(GetAsyncKeyState(VK_CONTROL)&0x8000)!=0;
+        if(ctrl && code=='F'){state.search();return;}
+        if(ctrl && code=='S'){activate(Save);return;}
+        if(state.editing && !ctrl){
+            if((code>='A' && code<='Z') || (code>='0' && code<='9')){state.type(char(code));return;}
+            if(code>=VK_NUMPAD0 && code<=VK_NUMPAD9){state.type(char('0'+code-VK_NUMPAD0));return;}
+            if(code==VK_BACK){state.type('\b');return;}
+            if(code==VK_RETURN){state.vertical(1);return;}
+        }
         switch(code){
-          case VK_ESCAPE: case VK_F7: activate(Cancel); break;
+          case VK_ESCAPE: if(!state.back())activate(Cancel); break;
+          case VK_F7: activate(Cancel); break;
           case VK_TAB: state.step((GetAsyncKeyState(VK_SHIFT)&0x8000)?-1:1);break;
           case VK_UP:state.vertical(-1);break;
           case VK_DOWN:state.vertical(1);break;
@@ -171,7 +181,6 @@ class Menu {
           case VK_LEFT:state.horizontal(-1);break;
           case VK_RIGHT:state.horizontal(1);break;
           case VK_RETURN:case VK_SPACE:activate(state.focus);break;
-          case 'S':if(GetAsyncKeyState(VK_CONTROL)&0x8000)activate(Save);break;
         }
     }
     void paint(ll::event::AfterUIRenderEvent& ev){
@@ -212,7 +221,7 @@ class Menu {
                 px=x;py=y;known=true;
             }
             if(state.grip>=0)state.drag(layout,y);
-            state.hover=layout.hit(state.open,x,y,state.page,state.first);
+            state.hover=state.hit(layout,x,y);
             saved=now<savedUntil;copy=state;
         }
         GamePaint output{ui};

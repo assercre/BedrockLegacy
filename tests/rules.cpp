@@ -30,8 +30,88 @@ static void landingAndShellRegression(){
         assert(y==50+(last<base+2?last:base+2));
     }
 }
+// Real enqueue/drain code, with the game-side addEntity call replaced by a
+// deterministic sink. Each failed insert must leave the unsent suffix intact.
+static void endSandStress(){
+    auto original=activeFeatures.fetch_or(bit(Feature::endPortalSand));
+    auto success=[](char){return EndSandResult::sent;};
+    for(size_t fail=0;fail<endSandBatch;++fail){
+        std::string q="srSRrsRSsR";
+        auto before=q;
+        EndSandFlow flow;
+        size_t calls=0;
+        auto sent=flow.drain(q,10,[&](char c){
+            assert(c==before[calls]);
+            return calls++==fail?EndSandResult::failed:EndSandResult::sent;
+        });
+        assert(sent==fail && calls==fail+1 && q==before.substr(fail));
+        assert(!flow.due(q,11) && flow.due(q,12));
+        assert(!flow.drain(q,11,success) && q==before.substr(fail));
+    }
+    for(unsigned rate: {1u,2u,4u,8u}){
+        EndSandFlow flow;
+        std::string q;
+        for(uint64_t t=0;t<1200;++t){
+            for(unsigned i=0;i<rate;++i)assert(queueEndSand(q,i&1,t&1));
+            assert(flow.drain(q,t,success)==rate && q.empty());
+            assert(!flow.due("s",t)); // No second burst in this tick.
+        }
+    }
+    EndSandFlow flow;
+    std::string q(256,'r'); // Unmodified v1 world, already full in 0.5.6.
+    assert(validEndSandQueue(q));
+    while(q.size()<maxEndSandQueue)assert(queueEndSand(q,true,true));
+    assert(!queueEndSand(q,false));
+    auto before=q;
+    assert(!flow.drain(q,1,[](char){return EndSandResult::offline;}));
+    assert(flow.retry==6 && !flow.drain(q,5,success));
+    assert(!flow.drain(q,6,[](char){return EndSandResult::blocked;}));
+    assert(q==before && flow.retry==8 && !flow.drain(q,7,success));
+    for(uint64_t t=8;!q.empty();++t)assert(flow.drain(q,t,success)==endSandBatch);
+
+    // Mix manual and piston input. Replay a save periodically, while varying
+    // arrival rates, outlet availability and the exact failed spawn index.
+    flow={};
+    std::string inputs,outputs;
+    unsigned rng=0xEB56;
+    auto draw=[&](){rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;return rng;};
+    size_t refused=0;
+    uint64_t t=0;
+    for(;t<250000;++t){
+        auto incoming=draw()%13;
+        for(unsigned i=0;i<incoming;++i){
+            auto v=draw();
+            if(queueEndSand(q,v&1,v&2))inputs.push_back("srSR"[v&3]);
+            else{assert(q.size()==maxEndSandQueue);++refused;}
+        }
+        auto n=outputs.size();
+        auto count=flow.drain(q,t,[&](char c){
+            if(t%997<90)return EndSandResult::offline;
+            if(t%359<33)return EndSandResult::blocked;
+            if(!(draw()%53))return EndSandResult::failed;
+            outputs.push_back(c);
+            return EndSandResult::sent;
+        });
+        assert(count<=endSandBatch && outputs.size()==n+count && outputs.size()+q.size()==inputs.size());
+        if(t%251==0){
+            assert(validEndSandQueue(q) && inputs.compare(outputs.size(),q.size(),q)==0);
+            std::string saved=q;
+            flow={};
+            q=std::move(saved);
+        }
+    }
+    for(;!q.empty();++t){
+        auto sent=flow.drain(q,t,[&](char c){outputs.push_back(c);return EndSandResult::sent;});
+        assert(sent || !flow.due(q,t));
+    }
+    assert(inputs==outputs && inputs.size()>1000000);
+    std::printf("End portal queue: %zu FIFO deliveries, %zu full refusals, 250000 mixed ticks.\n",
+                outputs.size(),refused);
+    activeFeatures.store(original);
+}
 int main() {
     landingAndShellRegression();
+    endSandStress();
     assert(!enabled(Feature::magicBedrock) && !enabled(Feature::gatewaySand));
     assert(!airEnabled() && !enabled(Feature::shulkerNesting));
     for(auto f:{Feature::airBedrock,Feature::infiniteBlock,Feature::portalBlock}){
@@ -91,7 +171,7 @@ int main() {
         assert(looseEndSand(portal[i])==(i>=2));
     }
     assert(!queueSand(portal,true));
-    while(portal.size()<maxGateQueue)assert(queueEndSand(portal,true));
+    while(portal.size()<maxEndSandQueue)assert(queueEndSand(portal,true));
     assert(!queueEndSand(portal,false) && !queueEndSand(portal,true,true));
     assert(validEndSandQueue(portal) && !validEndSandQueue(portal+"s"));
     activeFeatures.fetch_and(~bit(Feature::endPortalSand));
@@ -157,4 +237,3 @@ int main() {
     assert(!scope);
     std::puts("All BedrockLegacy rule checks passed.");
 }
-

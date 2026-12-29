@@ -2,7 +2,7 @@
 
 为 **Windows x64 基岩版 26.60 + LeviLamina** 提供 44 个独立开关。用杜鹃花丛搭刷怪塔，让潜影贝顶起药水箭，或让沙子穿过末地门后继续下落。单人世界和专用服务器都可以按装置选用。
 
-**[下载 0.5.6 Beta 1](https://github.com/assercre/BedrockLegacy/releases/tag/v0.5.6-beta.1)** · [使用指南](GUIDE.md) · [装置图解](装置核对.md) · [测试记录](验证记录.md) · [反馈 Bug](https://github.com/assercre/BedrockLegacy/issues/new?template=bug.yml) · [许愿旧特性](https://github.com/assercre/BedrockLegacy/issues/new?template=feature.yml)
+**[下载 0.5.7 Beta 1](https://github.com/assercre/BedrockLegacy/releases/tag/v0.5.7-beta.1)** · [使用指南](GUIDE.md) · [装置图解](装置核对.md) · [测试记录](验证记录.md) · [反馈 Bug](https://github.com/assercre/BedrockLegacy/issues/new?template=bug.yml) · [许愿旧特性](https://github.com/assercre/BedrockLegacy/issues/new?template=feature.yml)
 
 ## 特性恢复 · 37 项
 
@@ -35,16 +35,18 @@
 
 </details>
 
+按 **Ctrl+F** 输入英文配置键或拼音首字母，跨分类查找开关。支持[只看开启与搜索](docs/search.png)及[配置预设](docs/presets.png)。
+
 ## 安装与设置
 
 先备份世界，关闭游戏或停服，将对应压缩包里的 `mods` 合并到实例根目录。升级时保留原有 `config` 目录。手机和未安装加载器的原版游戏不能直接导入 DLL。
 
 | 使用场景 | 下载页选包 | 如何启用 |
 | --- | --- | --- |
-| 单人或本机主持联机 | [client](https://github.com/assercre/BedrockLegacy/releases/tag/v0.5.6-beta.1) · 游戏 1.26.60.5 / LeviLamina 26.60.14 | 开始界面按 **F7** → 额外设置 → 保存并返回，再进入世界。本机主持的世界共用配置。 |
-| Windows 专用服 | [server](https://github.com/assercre/BedrockLegacy/releases/tag/v0.5.6-beta.1) · BDS 1.26.60.6 / LeviLamina 26.60.7 | 首次启动后停服，编辑 `mods/BedrockLegacy/config/config.json`，保存并重启。 |
+| 单人或本机主持联机 | [client](https://github.com/assercre/BedrockLegacy/releases/tag/v0.5.7-beta.1) · 游戏 1.26.60.5 / LeviLamina 26.60.14 | 开始界面按 **F7** → 额外设置 → 保存并返回，再进入世界。本机主持的世界共用配置。 |
+| Windows 专用服 | [server](https://github.com/assercre/BedrockLegacy/releases/tag/v0.5.7-beta.1) · BDS 1.26.60.6 / LeviLamina 26.60.7 | 首次启动后停服，编辑 `mods/BedrockLegacy/config/config.json`，保存并重启。 |
 
-> **请先用存档副本试机。** 营火默认会烧毁矿车。只想刷沙时，保持「折跃门刷方块」关闭，避免投入的沙子被抽奖消耗。海泡菜可替换容器，使用前请清空物品。
+> **请先用存档副本试机。** 营火默认会烧毁矿车。折跃门刷沙和刷方块同开时，下落的沙和红沙走刷沙路线，丢出的方块物品会投入抽奖。海泡菜可替换容器，使用前请清空物品。
 
 ## 社区与鸣谢
 

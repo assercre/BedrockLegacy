@@ -8,9 +8,11 @@ struct GateBatch {
     std::optional<BlockPos> landing;
 };
 static std::map<GateKey,GateBatch> batches;
+static std::optional<GateKey> batchCursor;
 static std::vector<std::string> registryPool;
 static const std::string gateBlockKey="BedrockLegacy:gateway-blocks:v1";
-static void resetBatches(){batches.clear();registryPool.clear();}
+static void resetBatches(){batches.clear();batchCursor.reset();registryPool.clear();
+}
 static void storeBatches(LevelStorage& db){
     if(db.isShuttingDown())return;
     if(batches.empty()){db.deleteData(gateBlockKey,gateCategory);return;}
@@ -106,43 +108,61 @@ static bool useGateVoucher(ItemStack& item,Player& player,BlockPos at,uchar face
     if(!player.isCreative())item.remove(1);
     return true;
 }
-static int gateInput(Actor& a){
-    if(a.isType(ActorType::ItemEntity)){
-        auto& item=static_cast<ItemActor&>(a).mItem.get();
-        return !item.isNull() && item.mBlock && !item.mUserData?int(item.mCount):0;
+// Confirm the actual transfer before binding a traveler. A player can
+// already be above the source block when the vanilla gateway fires, and
+// players are not necessarily in the chunk's ordinary entity list.
+static bool gateTransfer(Actor* a,Vec3 const& destination,Mask flags){
+    if(a->mRemoved || a->isClientSide() || int(a->getDimensionId())!=2)return false;
+    auto const& v=a->getPosition();
+    if(std::abs(v.x)>258 || std::abs(v.z)>258 ||
+       destination.x*destination.x+destination.z*destination.z<480.f*480.f)return false;
+    const bool player=a->isPlayer();
+    int count=0;
+    if(player){
+        if(a->isSpectator())return false;
+    }else{
+        const bool falling=a->isType(ActorType::FallingBlock);
+        int n=1;
+        std::string_view name;
+        if(falling){
+            auto& f=static_cast<FallingBlockActor&>(*a);
+            if(f.mState!=FallingBlockActor::State::Falling || f.mCancelDrop)return false;
+            if(has(flags,Feature::gatewaySand)){
+                auto block=Block::tryGetFromRegistry(static_cast<unsigned>(f.getVariant()));
+                if(block)name=block->getTypeName();
+            }
+        }else if(a->isType(ActorType::ItemEntity)){
+            auto& item=static_cast<ItemActor&>(*a).mItem.get();
+            if(item.isNull() || !item.mBlock || (item.mUserData && !item.mUserData->empty()))return false;
+            n=int(item.mCount);
+            if(n<1 || n>255)return false;
+        }else return false;
+        if(!lotteryAcceptsBlock(flags,falling,name))return false;
+        count=n;
     }
-    if(!a.isType(ActorType::FallingBlock))return 0;
-    auto& f=static_cast<FallingBlockActor&>(a);
-    return f.mState==FallingBlockActor::State::Falling && !f.mCancelDrop?1:0;
-}
-// Observe the server actor before the gateway can move it. Only the
-// cells touching the actor are examined, never an entire player radius.
-static bool collectAtGate(Actor& a,BlockSource& r){
-    if(a.isClientSide() || a.mRemoved || int(r.getDimensionId())!=2 || r.getLevel().isClientSide())return false;
-    int n=gateInput(a);
-    if(!a.isPlayer() && (n<1 || n>255))return false;
-    if(a.isPlayer() && (batches.empty() || a.isSpectator()))return false;
-    auto const& box=a.getAABB();
-    BlockPos lo(box.min),hi(box.max);
-    if(lo.x>256 || hi.x< -256 || lo.z>256 || hi.z< -256)return false;
-    for(int y=lo.y;y<=hi.y && y<=lo.y+3;y++)for(int x=lo.x;x<=hi.x && x<=lo.x+2;x++)
-    for(int z=lo.z;z<=hi.z && z<=lo.z+2;z++){
-        BlockPos pos{x,y,z};
-        if(box.max.x<=x || box.max.y<=y || box.max.z<=z || r.getBlock(pos).getTypeName()!="minecraft:end_gateway")continue;
+    auto& level=a->getLevel();
+    if(level.isClientSide() || level.getLevelStorage().isShuttingDown())return false;
+    syncPending(level);
+    auto& r=a->getDimension().getBlockSourceFromMainChunkSource();
+    auto here=BlockPos(v),dest=BlockPos(destination);
+    // Check the current column first. A clipped edge can originate in an
+    // adjacent cell. Require the paired exit to match the destination.
+    for(int d:{0,-1,1})for(int e:{0,-1,1})for(int dy:{0,-1,-2,1,-3}){
+        BlockPos pos{here.x+d,here.y+dy,here.z+e};
+        if(pos.y<r.getMinHeight() || pos.y>=r.getMaxHeight())continue;
+        if(v.x<pos.x-.51f || v.x>pos.x+1.51f || v.z<pos.z-.51f || v.z>pos.z+1.51f)continue;
         auto* be=r.getBlockEntity(pos);
         if(!be || be->getType()!=BlockActorType::EndGateway)continue;
-        auto& g=*static_cast<EndGatewayBlockActor*>(be);
-        auto exit=g.mExitPortal.get();
-        if(!pairedGate(g) || !outerLink(pos,exit))continue;
-        auto& level=r.getLevel();
-        if(level.getLevelStorage().isShuttingDown())return false;
-        syncPending(level);
+        auto& gate=*static_cast<EndGatewayBlockActor*>(be);
+        auto exit=gate.mExitPortal.get();
+        if(!pairedGate(gate) || !outerLink(pos,exit) ||
+           std::abs(exit.x-dest.x)>32 || std::abs(exit.z-dest.z)>32)continue;
         GateKey key{pos.x,pos.y,pos.z};
         auto it=batches.find(key);
-        if(it!=batches.end() && !samePos(it->second.exit,exit))continue;
-        if(a.isPlayer()){
+        if(it!=batches.end() && !samePos(it->second.exit,exit))return false;
+        if(player){
             if(it!=batches.end() && it->second.ready && !it->second.landing){
-                it->second.traveler=a.getOrCreateUniqueID();
+                it->second.traveler=a->getOrCreateUniqueID();
                 it->second.wait=200;
             }
             return false;
@@ -151,16 +171,25 @@ static bool collectAtGate(Actor& a,BlockSource& r){
             if(batches.size()>=128)return false;
             it=batches.emplace(key,GateBatch{exit}).first;
         }
-        auto& b=it->second;
-        if(!acceptsGateInput(b.ready,b.fresh,n))return false;
-        b.fresh+=n;
+        auto& batch=it->second;
+        if(!acceptsGateInput(batch.ready,batch.fresh,count))return false;
+        batch.fresh+=count;
         storeBatches(level.getLevelStorage());
-        if(a.isType(ActorType::FallingBlock))static_cast<FallingBlockActor&>(a).mCancelDrop=true;
-        a.remove();
-        if(enabled(Feature::diagnostics))note("GateBlocks | input "+coords(pos)+" n="+std::to_string(n));
+        if(a->isType(ActorType::FallingBlock))static_cast<FallingBlockActor&>(*a).mCancelDrop=true;
+        a->remove();
+        if(has(flags,Feature::diagnostics))note("GateBlocks | input "+coords(pos)+" n="+std::to_string(count));
         return true;
     }
     return false;
+}
+LL_TYPE_INSTANCE_HOOK(GateTransfer,ll::memory::HookPriority::Normal,Actor,&Actor::$teleportTo,void,
+                      Vec3 const& pos,bool ride,int cause,int source,bool velocity){
+    // Vanilla gateway teleport. In particular, a /tp command uses a different cause.
+    if(cause==0 && source==1 && !velocity){
+        const Mask flags=activeFeatures.load(std::memory_order_relaxed);
+        if(has(flags,Feature::gatewayBlocks) && gateTransfer(this,pos,flags))return;
+    }
+    origin(pos,ride,cause,source,velocity);
 }
 static void batchStep(Level& level){
     if(batches.empty())return;
@@ -168,39 +197,38 @@ static void batchStep(Level& level){
     if(!dim)return;
     auto& r=dim->getBlockSourceFromMainChunkSource();
     bool dirty=false;
-    int budget=8;
-    for(auto it=batches.begin();it!=batches.end() && budget>0;){
-        auto cur=it++;
+    visitGateBatches(batches,batchCursor,[&](auto cur){
         auto& b=cur->second;
-        if(!b.ready)continue;
+        if(!b.ready)return false;
         if(!b.landing && b.wait>0){
             --b.wait;
             auto* a=level.fetchEntity(b.traveler,false);
-            if(!a || !a->isPlayer() || !a->isAlive() || int(a->getDimensionId())!=2)continue;
+            if(!a || !a->isPlayer() || !a->isAlive() || int(a->getDimensionId())!=2)return false;
             auto p=BlockPos(a->getPosition());
-            if(std::abs(p.x-b.exit.x)>32 || std::abs(p.z-b.exit.z)>32)continue;
+            if(std::abs(p.x-b.exit.x)>32 || std::abs(p.z-b.exit.z)>32)return false;
             b.landing=p;
         }
-        if(!b.landing || !r.areChunksFullyLoaded(*b.landing,0))continue;
+        if(!b.landing || !r.areChunksFullyLoaded(*b.landing,0))return false;
         auto p=*b.landing;
         if(r.getBlock(p).getTypeName()=="minecraft:end_gateway")p.y+=2;
         if(p.y<r.getMinHeight() || p.y+1>=r.getMaxHeight() || !r.getBlock(p).isAir()){
-            b.landing.reset();b.wait=0;continue;
+            b.landing.reset();b.wait=0;return false;
         }
         buildRegistryPool(level);
-        if(registryPool.empty())return;
+        if(registryPool.empty())return false;
         static std::mt19937 rng(std::random_device{}());
         auto const& name=registryPool[std::uniform_int_distribution<size_t>(0,registryPool.size()-1)(rng)];
         ItemStack out;
-        if(!gatePrize(name,out))continue;
+        if(!gatePrize(name,out))return false;
         Vec3 v(p.x+.5f,p.y+.45f,p.z+.5f);
-        if(!level.getSpawner().spawnItem(r,out,nullptr,v,10))continue;
-        --budget;--b.ready;dirty=true;
+        if(!level.getSpawner().spawnItem(r,out,nullptr,v,10))return false;
+        --b.ready;dirty=true;
         if(enabled(Feature::diagnostics))note("GateBlocks | sent "+name+" as "+out.getTypeName()+" at "+coords(p));
         if(!b.ready){
             b.landing.reset();b.wait=0;
             if(!b.fresh)batches.erase(cur);
         }
-    }
+        return true;
+    });
     if(dirty)storeBatches(level.getLevelStorage());
 }

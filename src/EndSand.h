@@ -197,24 +197,17 @@ static void endSandStep(Level& level){
                 // A clear platform has three air blocks above its floor.
                 // Use the top one for loose sand without moving farm outputs.
                 if(looseEndSand(grain)){
-                    auto entry=offset(spawn,{0,1,0},2);
-                    // If more sand piles up, keep a short drop above it.
-                    // Do not climb past a non-sand ceiling or replace blocks.
-                    auto top=spawn;
-                    while(top.y<r.getMaxHeight()-1 && isSand(r.getBlock(top).getTypeName()))++top.y;
-                    if(top.y>spawn.y){
-                        entry=top;
-                        for(int i=0;i<2 && entry.y<r.getMaxHeight()-1;++i){
-                            auto above=offset(entry,{0,1,0});
-                            if(!r.getBlock(entry).isAir() || !r.getBlock(above).isAir())break;
-                            entry=above;
-                        }
-                    }
-                    if(!r.getBlock(entry).isAir()){
+                    int limit=r.getMaxHeight();
+                    int height=looseSandHeight(spawn.y,limit,[&](int y){
+                        auto const& b=r.getBlock(BlockPos(spawn.x,y,spawn.z));
+                        if(b.isAir())return LandingCell::air;
+                        return isSand(b.getTypeName())?LandingCell::sand:LandingCell::blocked;
+                    });
+                    if(height>=limit){
                         saveEndSand(level.getLevelStorage());
                         return;
                     }
-                    spawn=entry;
+                    spawn.y=height;
                 }
                 auto* block=lookup(type);
                 if(block && block->getTypeName()==type && fallingSand(r,spawn,*block)){

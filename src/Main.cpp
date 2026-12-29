@@ -21,6 +21,7 @@
 #include <random>
 #include <mc/world/level/BlockPalette.h>
 #include <mc/world/item/SaveContext.h>
+#include <atomic>
 #include <mutex>
 #include <mc/world/level/storage/loot/LootPool.h>
 #include <mc/world/level/storage/loot/LootTable.h>
@@ -140,7 +141,7 @@ static bool settings(){
     fs::create_directories(settingsFile.parent_path());
     if(!upgradeFeatures(settingsFile))logger().warn("Read-only config, using in-memory defaults for missing options");
     loadFeatures(settingsFile);
-    logger().info("BedrockLegacy 0.5.5 | active mask "+std::to_string(activeFeatures.load()));
+    logger().info("BedrockLegacy 0.5.6 | active mask "+std::to_string(activeFeatures.load()));
     return true;
 }
 static std::string stringAt(Json::Value const& obj,char const* name){
@@ -284,36 +285,47 @@ LL_TYPE_INSTANCE_HOOK(CreateMob,ll::memory::HookPriority::Normal,Spawner,&Spawne
 // The registry belongs to the current level. During spawn checks sample a
 // snow layer, then let real plant collision move actors during normal physics.
 // No chunk writes and no changes to the plants' block definitions.
-static Block const* snow=nullptr;
-static Block const* plain=nullptr;
-static Block const* bloom=nullptr;
+static std::atomic<Block const*> snow{nullptr};
+static std::atomic<Block const*> plain{nullptr};
+static std::atomic<Block const*> bloom{nullptr};
 LL_TYPE_INSTANCE_HOOK(SpawnTick,ll::memory::HookPriority::Normal,BedrockSpawner,&BedrockSpawner::$tick,void,
     BlockSource& region,LevelChunkVolumeData const& volume,ChunkPos const chunk){
-    ScopedFlag guard(searching,(enabled(Feature::azalea) || enabled(Feature::floweringAzalea)) && snow);
+    ScopedFlag guard(searching,(enabled(Feature::azalea) || enabled(Feature::floweringAzalea)) && snow.load());
     origin(region,volume,chunk);
 }
 // Only the redstone graph sees enabled sea lanterns or beacons as conductors.
 // All ordinary block queries and every unrelated block keep their vanilla values.
 static thread_local bool circuit=false;
-static Block const* sea=nullptr;
-static Block const* beacon=nullptr;
-static Block const* rock=nullptr;
+static std::atomic<Block const*> sea{nullptr};
+static std::atomic<Block const*> beacon{nullptr};
+static std::atomic<Block const*> rock{nullptr};
 static bool pistonHead(Block const& b){
     auto& n=b.getTypeName();
     return n=="minecraft:piston_arm_collision"||n=="minecraft:sticky_piston_arm_collision";
 }
 LL_TYPE_INSTANCE_HOOK(Circuit,ll::memory::HookPriority::Normal,CircuitSceneGraph,&CircuitSceneGraph::update,void,BlockSource* r){
-    ScopedFlag guard(circuit,(enabled(Feature::seaLantern)||enabled(Feature::D3a)) && r && !r->getLevel().isClientSide() && rock);
+    ScopedFlag guard(circuit,(enabled(Feature::seaLantern)||enabled(Feature::D3a)) && rock.load() && r && !r->getLevel().isClientSide());
     origin(r);
 }
 using GetBlockAt=Block const& (BlockSource::*)(BlockPos const&) const;
 LL_TYPE_INSTANCE_HOOK(PlantSample,ll::memory::HookPriority::Normal,BlockSource,
     static_cast<GetBlockAt>(&BlockSource::$getBlock),Block const&,BlockPos const& p) {
     auto const& b=origin(p);
-    if(circuit && ((&b==sea && enabled(Feature::seaLantern)) || (&b==beacon && enabled(Feature::D3a))))return *rock;
-    if(searching && ((&b==plain && enabled(Feature::azalea)) || (&b==bloom && enabled(Feature::floweringAzalea)))){
-        if(enabled(Feature::diagnostics)){static thread_local unsigned cnt=0;if(cnt<10){++cnt;note("Snow sample | "+b.getTypeName());}}
-        return *snow;
+    // A worker may still be in SpawnTick or Circuit while the server
+    // disables this mod. Never dereference a second load of the registry
+    // pointer after logging, which may block while shutdown proceeds.
+    if(circuit){
+        auto* conductor=rock.load();
+        if(conductor && ((&b==sea.load() && enabled(Feature::seaLantern)) ||
+                         (&b==beacon.load() && enabled(Feature::D3a))))return *conductor;
+    }
+    if(searching){
+        auto* layer=snow.load();
+        if(layer && ((&b==plain.load() && enabled(Feature::azalea)) ||
+                     (&b==bloom.load() && enabled(Feature::floweringAzalea)))){
+            if(enabled(Feature::diagnostics)){static thread_local unsigned cnt=0;if(cnt<10){++cnt;note("Snow sample | "+b.getTypeName());}}
+            if(snow.load()==layer)return *layer;
+        }
     }
     return b;
 }
@@ -445,17 +457,19 @@ class Plugin {
             }else logger().error("End contact handler unavailable");
         }
         if(interactive || enabled(Feature::azalea) || enabled(Feature::floweringAzalea)){
-            snow=lookup("minecraft:snow_layer");
+            snow=nullptr;
             auto plant=[](char const* id)->Block const* {
                 auto const* b=lookup(id);
                 return b && b->getTypeName()==id ? b : nullptr;
             };
             plain=plant("minecraft:azalea");
             bloom=plant("minecraft:flowering_azalea");
+            snow=lookup("minecraft:snow_layer");
             if(!snow || (enabled(Feature::azalea) && !plain) || (enabled(Feature::floweringAzalea) && !bloom))
                 logger().warn("Missing block state for azalea spawn checks");
         }
         if(!interactive && !enabled(Feature::seaLantern) && !enabled(Feature::D3a))return;
+        rock=nullptr;
         beacon=lookup("minecraft:beacon");
         sea=lookup("minecraft:sea_lantern");
         rock=lookup("minecraft:stone");
@@ -551,7 +565,13 @@ public:
         }catch(std::exception const& err){logger().error(std::string(err.what()));disable();return false;}
     }
     bool disable(){
-        {std::lock_guard lock(eventGuard);acceptingEvents=false;}
+        {
+            std::lock_guard lock(eventGuard);
+            acceptingEvents=false;
+            // Stop new substitutions before detaching hooks. The original
+            // BlockSource result remains valid throughout the native call.
+            snow=nullptr;rock=nullptr;
+        }
 #ifdef LL_PLAT_C
         menu.stop();
 #endif
@@ -559,7 +579,7 @@ public:
         if(tick){ll::event::EventBus::getInstance().removeListener(tick);tick.reset();}
         while(!stop.empty()){stop.back()(true);stop.pop_back();}
         crossings.clear();pinning.clear();splashes.clear();netherHook=false;trees.clear();treeHook=false;resetGateQueues();resetAir();bellMoves.clear();fireHook=false;portalHook=false;
-        sea=nullptr;beacon=nullptr;rock=nullptr;plain=nullptr;bloom=nullptr;snow=nullptr;current=nullptr;
+        sea=nullptr;beacon=nullptr;plain=nullptr;bloom=nullptr;current=nullptr;
         return true;
     }
 };

@@ -53,11 +53,12 @@ struct ArrowBounceScope {
 // tile into a spring. A normally opened, unobstructed shell is vulnerable.
 static bool throughFloor(Actor& victim,Vec3 const& point){
     auto const& box=victim.getAABB();
-    if(box.max.y-box.min.y<=1.f)return false;
-    BlockPos floor(Vec3(point.x,std::floor(box.max.y)-.5f,point.z));
-    if(float(floor.y)<box.min.y || float(floor.y+1)>=box.max.y)return false;
     auto& r=victim.getDimension().getBlockSourceFromMainChunkSource();
-    return r.getBlock(floor)._isSolid();
+    BlockPos tile(point);
+    return shellThroughFloor(box.min.y,box.max.y,r.getMinHeight(),[&](int y){
+        tile.y=y;
+        return r.getBlock(tile)._isSolid();
+    });
 }
 static void shellLift(ProjectileComponent& c,Actor& arrow,Vec3 point){
     // Start outside the collision box so the outgoing arrow cannot hit the
@@ -95,9 +96,16 @@ LL_TYPE_INSTANCE_HOOK(ArrowHit,ll::memory::HookPriority::Normal,ProjectileCompon
     Vec3 contact=hit.mPos;
     if(shell){
         auto const& box=victim->getAABB();
+        auto end=hit.mStartPos+hit.mRayDir;
+        // Bedrock can report the ray start or the expanded margin. Use
+        // the intersection with the actual box for an oblique shot.
+        float t=shellTopFraction(hit.mStartPos.y,hit.mRayDir.y,box.max.y);
+        if(t>=0.f){
+            contact.x=hit.mStartPos.x+hit.mRayDir.x*t;
+            contact.z=hit.mStartPos.z+hit.mRayDir.z*t;
+        }
         bool supported=contact.x>=box.min.x && contact.x<=box.max.x &&
             contact.z>=box.min.z && contact.z<=box.max.z && (closed || throughFloor(*victim,contact));
-        auto end=hit.mStartPos+hit.mRayDir;
         auto step=shellContact(supported,contact.y,box.max.y,incoming.y,end.y);
         if(step==ShellContact::passMargin){
             owner._setPos(end);

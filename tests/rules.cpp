@@ -2,7 +2,36 @@
 #include <cassert>
 #include <cstdio>
 using namespace legacy;
+static void landingAndShellRegression(){
+    auto solid=[](int y){return y==242;};
+    assert(shellThroughFloor(242.02f,243.12f,-64,solid));
+    assert(shellThroughFloor(242.10f,244.f,-64,solid));
+    assert(!shellThroughFloor(243.f,244.6f,-64,solid));
+    assert(!shellThroughFloor(241.2f,243.f,-64,solid));
+    assert(!shellThroughFloor(241.2f,243.8f,-64,[](int){return false;}));
+    float t=shellTopFraction(243.2f,-.2f,243.1f);
+    assert(t>0 && t<1 && 15.96f+.24f*t>15.99f);
+    assert(shellTopFraction(243.2f,.2f,243.1f)<0);
+    assert(shellTopFraction(243.2f,-.05f,243.1f)<0);
+    for(int code=0;code<4096;++code){
+        // Every six-cell column of air, sand, red sand and solid blocks.
+        int cells[6];
+        for(int i=0;i<6;++i)cells[i]=(code>>(2*i))&3;
+        int y=looseSandHeight(50,56,[&](int h){
+            assert(h>=50 && h<56);
+            int v=cells[h-50];
+            return v==0?LandingCell::air:v==3?LandingCell::blocked:LandingCell::sand;
+        });
+        int base=0;
+        while(base<6 && (cells[base]==1 || cells[base]==2))++base;
+        if(base==6 || cells[base]==3){assert(y==56);continue;}
+        int last=base;
+        while(last+1<6 && cells[last+1]==0)++last;
+        assert(y==50+(last<base+2?last:base+2));
+    }
+}
 int main() {
+    landingAndShellRegression();
     assert(!enabled(Feature::magicBedrock) && !enabled(Feature::gatewaySand));
     assert(!airEnabled() && !enabled(Feature::shulkerNesting));
     for(auto f:{Feature::airBedrock,Feature::infiniteBlock,Feature::portalBlock}){

@@ -9,9 +9,9 @@ import zipfile
 ROOT=Path(__file__).resolve().parent
 OUT=ROOT/"dist"
 OUT.mkdir(exist_ok=True)
-docs=["docs/title.png","docs/more.png","docs/gameplay.png","docs/fixes.png","README.md","装置核对.md","验证记录.md","config.example.json","azalea-only.json","all-on.json"]
+docs=["docs/title.png","docs/more.png","docs/gameplay.png","docs/fixes.png","README.md","GUIDE.md","装置核对.md","验证记录.md","config.example.json","azalea-only.json","all-on.json"]
 # Configuration presets are kept in sync with the options actually parsed.
-VERSION="0.5.5"
+VERSION="0.5.6"
 rows=re.findall(r'^FEATURE\((\w+), (true|false), "([^"]+)", "([^"]+)"\)',
                 (ROOT/"src/Toggles.inc").read_text(encoding="utf-8"),re.M)
 flags={key for key, *_ in rows}|{"diagnostics"}
@@ -70,6 +70,6 @@ for side in ("client","server"):
 assert len(bins)==2
 sources=docs+[".github/ISSUE_TEMPLATE/feature.yml",".github/ISSUE_TEMPLATE/bug.yml",".github/ISSUE_TEMPLATE/config.yml","build.py","dependencies.json","package.py",".gitignore","server/manifest.json","client/manifest.json",
               "src/Features.h","src/Toggles.inc","src/Settings.h","src/TitleView.h","src/TitleMenu.h",
-              "tests/title.cpp","client/modmenu.json","src/Rules.h","src/Main.cpp","src/Arrows.h","src/Machines.h","src/EndSand.h","src/GatewayBlocks.h","src/Immortal.h","src/Air.h","src/Nesting.h","src/Gameplay.h","src/Legacy5.h","tests/Legacy5Probe.h","tests/legacy5.py","src/Loot.h","src/Travel.h","src/Trees.h","tests/rules.cpp","tests/Probe.h","tests/BoxProbe.h","tests/GameplayProbe.h","tests/gameplay.py","tests/lab.py","tests/moving_air.py"]
+              "tests/title.cpp","client/modmenu.json","src/Rules.h","src/Main.cpp","src/Arrows.h","src/Machines.h","src/EndSand.h","src/GatewayBlocks.h","src/Immortal.h","src/Air.h","src/Nesting.h","src/Gameplay.h","src/Legacy5.h","tests/Legacy5Probe.h","tests/legacy5.py","src/Loot.h","src/Travel.h","src/Trees.h","tests/rules.cpp","tests/arrow_stress.cpp","tests/Probe.h","tests/BoxProbe.h","tests/GameplayProbe.h","tests/gameplay.py","tests/lab.py","tests/moving_air.py"]
 pack("source",[(n,"BedrockLegacy-26.60/"+n) for n in sources])
 (OUT/"SHA256SUMS.txt").write_text("\n".join(checksums)+"\n",encoding="ascii")

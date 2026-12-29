@@ -224,7 +224,11 @@ try:
     start=active.index("fill -1 179 13 5 183 15 air")
     stop=active.index("fill -1 184 9 5 188 11 air")
     s=run("restart",on,restart+active[start:stop])
-    assert "Air | restored 1" in s and "Air | removed 3,180,14" in s
+    # Other rigs can persist in LegacyTest. Verify this source before the
+    # next activation, then require an unchanged number across the off run.
+    restored=re.search(r"Air \| restored ([1-9][0-9]*)\b",s)
+    assert restored and "Air | removed 3,180,14" in s
+    assert s.index("Air | removed 3,180,14") < s.index("Air | active 3,180,14 minecraft:glass")
     s=run("disabled",old,disabled)
     assert "Air |" not in s and "Nesting |" not in s
     assert "Replaced slot.container slot 0 with 1 * Diamond" in s
@@ -239,7 +243,8 @@ try:
         "setblock -1 180 14 redstone_block","@0.8",
         "testforblock 3 180 14 air","testforblock 4 180 14 bedrock"]
     s=run("same-site",single,bed)
-    assert "Air | restored 1" in s and "Air | cleared bedrock 3,180,14" in s
+    assert re.search(r"Air \| restored "+restored[1]+r"\b",s)
+    assert "Air | cleared bedrock 3,180,14" in s
     assert "Air | active" not in s
     print("PASS | enabled, restart, disabled, migration and same-site one-shot")
 finally:

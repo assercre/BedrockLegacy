@@ -32,8 +32,10 @@ try:
   for x in sys.argv[2:]:
    if x=='@stop':break
    if x=='@wait-area':
-    for _ in range(30):
-     cmd("testforblock 0 215 10 air")
+    # Earlier rig tests can leave stone rather than air at the marker.
+    # Check without clearing any block in the lab.
+    for attempt in range(30):
+     cmd("testforblock 0 215 10 "+("stone" if attempt%2 else "air"))
      if loaded.wait(.5):break
     else:raise TimeoutError("Lab area is not ready")
     continue
@@ -43,7 +45,10 @@ try:
   cmd('stop')
   p.wait(18)
 finally:
- if p.poll() is None:p.kill();p.wait()
+ if p.poll() is None:
+  try:cmd("stop");p.wait(18)
+  except (BrokenPipeError,subprocess.TimeoutExpired):
+   if p.poll() is None:p.kill();p.wait()
  t.join(2);out.close()
 print('exit',p.returncode)
 sys.exit(p.returncode)

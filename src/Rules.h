@@ -14,6 +14,21 @@ inline bool protectJungleBlock(std::string_view id){
            id!="minecraft:water" && id!="minecraft:flowing_water" && id!="minecraft:short_grass" &&
            id!="minecraft:tall_grass" && id!="minecraft:fern" && id!="minecraft:large_fern";
 }
+// Only full faces strictly between the shulker's feet and top count.
+template<class SolidAt>
+inline bool shellThroughFloor(float bottom,float top,int minHeight,SolidAt solidAt){
+    if(top-bottom<=1.f)return false;
+    for(int y=int(std::ceil(top))-2;y>=minHeight && float(y+1)>bottom;--y)
+        if(solidAt(y))return true;
+    return false;
+}
+// A downward ray may first touch the projectile collision margin. Locate
+// the crossing of the actual top plane before checking horizontal bounds.
+inline float shellTopFraction(float start,float delta,float top){
+    if(delta>=0 || start<top || start+delta>top)return -1.f;
+    float t=(top-start)/delta;
+    return t>1.f?1.f:t;
+}
 enum class ShellContact { normal, passMargin, lift };
 inline ShellContact shellContact(bool supported,float contactY,float topY,float vertical,float endY){
     if(!supported || contactY<topY-.001f || vertical==0.f)return ShellContact::normal;
@@ -93,6 +108,17 @@ inline bool queueSand(std::string& queue,bool red){
 // entries carry a gravity block which still has to fall on the End side.
 inline bool validEndSandQueue(std::string_view s){
     return s.size()<=maxGateQueue && s.find_first_not_of("srSR")==std::string_view::npos;
+}
+enum class LandingCell { air, sand, blocked };
+// Keep loose sand in the first air pocket above the deposit. Leave the
+// queue intact if its base is obstructed. The upper limit is exclusive.
+template<class CellAt>
+inline int looseSandHeight(int base,int limit,CellAt cellAt){
+    int y=base;
+    while(y<limit && cellAt(y)==LandingCell::sand)++y;
+    if(y>=limit || cellAt(y)!=LandingCell::air)return limit;
+    for(int i=0;i<2 && y+1<limit && cellAt(y+1)==LandingCell::air;++i)++y;
+    return y;
 }
 inline bool looseEndSand(char c){return c=='S' || c=='R';}
 inline bool redEndSand(char c){return c=='r' || c=='R';}

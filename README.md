@@ -4,6 +4,12 @@
 
 **[下载页](https://github.com/assercre/BedrockLegacy/releases)** · [使用指南](GUIDE.md) · [装置图解](装置核对.md) · [测试记录](验证记录.md) · [反馈 Bug](https://github.com/assercre/BedrockLegacy/issues/new?template=bug.yml) · [许愿旧特性](https://github.com/assercre/BedrockLegacy/issues/new?template=feature.yml)
 
+## 魔法开关
+
+方块实体魔法由 [FeixiangTMC / FixBlockActorMagic](https://github.com/FeixiangTMC/FixBlockActorMagic) 提供，**需在客户端单独安装**。[下载插件](https://github.com/FeixiangTMC/FixBlockActorMagic/releases) · [安装说明](GUIDE.md#魔法开关) · [面板预览](docs/magic.png)
+
+在开始界面按 **F7 → 魔法开关**，选择是否加载插件，完全重启游戏后生效。内置预设不会改变这项选择。
+
 ## 特性恢复 · 32 项
 
 | 游戏内分组 | 可以做什么 |
@@ -36,10 +42,6 @@
 </details>
 
 按 **Ctrl+F** 输入英文配置键或拼音首字母，跨分类查找开关。支持[只看开启与搜索](docs/search.png)及[配置预设](docs/presets.png)。
-
-## 魔法开关
-
-单人端按 **F7 → 魔法开关**，可打开 [FeixiangTMC / FixBlockActorMagic](https://github.com/FeixiangTMC/FixBlockActorMagic) 下载独立插件，安装后可选择下次启动时是否加载。完全重启游戏后生效。插件需另行安装，不受内置预设影响。[安装说明](GUIDE.md#魔法开关) · [面板预览](docs/magic.png)
 
 ## 安装与设置
 

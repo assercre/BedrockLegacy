@@ -152,7 +152,7 @@ static bool settings(){
     fs::create_directories(settingsFile.parent_path());
     if(!upgradeFeatures(settingsFile))logger().warn("Read-only config, using in-memory defaults for missing options");
     loadFeatures(settingsFile);
-    logger().info("BedrockLegacy 0.5.11 | active mask "+std::to_string(activeFeatures.load()));
+    logger().info("BedrockLegacy 0.5.12 | active mask "+std::to_string(activeFeatures.load()));
     return true;
 }
 static std::string stringAt(Json::Value const& obj,char const* name){
@@ -527,7 +527,6 @@ public:
             INSTALL(Portal,enabled(Feature::S5));
             INSTALL(EndSandBreak,enabled(Feature::endPortalSand));
             INSTALL(MoveBlocks,enabled(Feature::gatewaySand)||enabled(Feature::endPortalSand)||enabled(Feature::D1));
-            INSTALL(MagicPair,enabled(Feature::magicWater)||enabled(Feature::magicBedrock)||enabled(Feature::infiniteBlock)||enabled(Feature::airBedrock)||enabled(Feature::portalBlock));
             INSTALL(BoxInput,enabled(Feature::shulkerNesting));
             INSTALL(BoxScreen,enabled(Feature::shulkerNesting));
             INSTALL(SpawnLight,enabled(Feature::S2));
@@ -572,14 +571,12 @@ public:
                 }
                 if(!pinning.empty() && current==&e.level())shellTick(e.level());
                 if(enabled(Feature::gatewayBlocks)||enabled(Feature::gatewaySand)||enabled(Feature::endPortalSand))gatewayStep(e.level());
-                if(!bellMoves.empty())bellStep(e.level());
                 if(!splashes.empty() && current==&e.level())finishSplashes(e.level());
-                if(airEnabled())airStep(e.level());
 #ifdef LEGACY_BOX_LAB
                 inspectLabBoxes(e.level());
 #endif
                 if(current!=&e.level()){
-                    pinning.clear();splashes.clear();bellMoves.clear();blocks();current=&e.level();riverHerds(e.level());
+                    pinning.clear();splashes.clear();blocks();current=&e.level();riverHerds(e.level());
                     if(interactive || treeOptions()){
                         treeBindings(e.level());
                         if(!treeHook && treeTarget && TreePlace::hook(true)==0){
@@ -636,7 +633,7 @@ public:
         if(disconnect){ll::event::EventBus::getInstance().removeListener(disconnect);disconnect.reset();}
         if(tick){ll::event::EventBus::getInstance().removeListener(tick);tick.reset();}
         while(!stop.empty()){stop.back()(true);stop.pop_back();}
-        tickets.clear();ticketWorld.clear();crossings.clear();pinning.clear();splashes.clear();netherHook=false;trees.clear();treeHook=false;resetGateQueues();resetAir();bellMoves.clear();fireHook=false;portalHook=false;
+        tickets.clear();ticketWorld.clear();crossings.clear();pinning.clear();splashes.clear();netherHook=false;trees.clear();treeHook=false;resetGateQueues();fireHook=false;portalHook=false;
         sea=nullptr;beacon=nullptr;plain=nullptr;bloom=nullptr;current=nullptr;
         return true;
     }

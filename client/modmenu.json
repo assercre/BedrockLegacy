@@ -185,44 +185,9 @@
             "title": "特性恢复 · 特殊装置与容器",
             "options": [
               {
-                "key": "magicBedrock",
-                "label": "魔法破基岩",
-                "description": "推动横向配对的活塞与黏液块，覆盖前方一格基岩。请先备份。"
-              },
-              {
                 "key": "pickleBedrock",
                 "label": "海泡菜顶掉所有方块",
                 "description": "点相邻方块的面，用一根干海泡菜顶掉放置格里的任意方块，包括容器。"
-              },
-              {
-                "key": "magicWater",
-                "label": "魔法 · 获取水方块",
-                "description": "活塞把钟从玻璃底座推到悬空处时，以水方块代替钟掉落。"
-              },
-              {
-                "key": "infiniteBlock",
-                "label": "移动空气 · 无限方块",
-                "description": "黏液块推动双格植物后，按上方样本补齐空出的目标格。"
-              },
-              {
-                "key": "detachedBlock",
-                "label": "方块实体分离模拟",
-                "description": "配合移动空气装置。推到位后可拆样本，拆黏液块停机。仅开门方块获取时可延迟点火。"
-              },
-              {
-                "key": "pistonRecovery",
-                "label": "拆除活塞后回填",
-                "description": "配合无限方块。新装置拆掉原活塞才出料，放回暂停。要拆样本请同时开启分离模拟。"
-              },
-              {
-                "key": "airBedrock",
-                "label": "移动空气破基岩",
-                "description": "移动空气装置仅清除前方一格基岩，保留相邻方块。"
-              },
-              {
-                "key": "portalBlock",
-                "label": "获取下界传送门方块",
-                "description": "移动空气装置接触已激活的下界传送门时获取门方块。"
               },
               {
                 "key": "shulkerNesting",

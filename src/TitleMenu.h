@@ -13,6 +13,8 @@
 #include <mc/deps/core/math/Color.h>
 #include <mc/deps/core/string/HashedString.h>
 #include <glm/vec2.hpp>
+#include <shellapi.h>
+#pragma comment(lib,"shell32.lib")
 #include <bitset>
 #include <chrono>
 #include <mutex>
@@ -85,6 +87,20 @@ class Menu {
         }catch(...){ /* Keep the last good selection during an external write. */ }
     }
     void activate(int id){
+        if(state.open && (id==Magic || state.magicOpen)){
+            auto dir=ll::mod::getModsRoot()/"FixBlockActorMagic";
+            if(!state.magicOpen)state.showMagic(magic::inspect(dir));
+            else if(id==MagicBack)state.leaveMagic();
+            else if(id==MagicLink){
+                if(reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",magic::project,nullptr,nullptr,SW_SHOWNORMAL))<=32)
+                    state.magicNotice="浏览器打开失败，请查阅安装包中的 GUIDE.md。";
+            }else if(id==MagicToggle && state.shown(id)){
+                bool ok=magic::toggle(dir,state.magicMode);
+                state.showMagic(magic::inspect(dir));
+                state.magicNotice=ok?"已保存。完全重启游戏后生效。":"切换失败，请检查插件文件和目录权限。";
+            }
+            return;
+        }
         if(id==Entry && !state.open){
             sync(Clock::now(),true);
             state.begin(activeFeatures.load());
@@ -161,6 +177,13 @@ class Menu {
         captured.set(code);
         if(!state.open){activate(Entry);state.keyboard=true;return;}
         state.cancelPress();
+        if(state.magicOpen){
+            if(code==VK_ESCAPE || code==VK_F7)activate(MagicBack);
+            else if(code==VK_RETURN || code==VK_SPACE)activate(state.focus);
+            else if(code==VK_TAB || code==VK_RIGHT || code==VK_LEFT)
+                state.stepMagic(code==VK_LEFT || (code==VK_TAB && GetAsyncKeyState(VK_SHIFT)<0)?-1:1);
+            return;
+        }
         bool ctrl=(GetAsyncKeyState(VK_CONTROL)&0x8000)!=0;
         if(ctrl && code=='F'){state.search();return;}
         if(ctrl && code=='S'){activate(Save);return;}

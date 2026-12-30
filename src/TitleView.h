@@ -1,5 +1,6 @@
 #pragma once
 #include "Features.h"
+#include "MagicSwitch.h"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -20,12 +21,12 @@ inline bool foreground(std::string_view view,std::string_view top,bool leaving){
 }
 enum Action : int {
     None=-1, First=0, TabRestore=int(features.size()), TabGameplay, TabFix,
-    Search, EnabledOnly, AllOn, AllOff, Reset, Presets, Cancel, Save, Close, Entry, Scroll, End,
-    ClearSearch=End, SandProfile, MixedProfile, DrawProfile, AzaleaProfile, UndoProfile
+    Magic, Search, EnabledOnly, AllOn, AllOff, Reset, Presets, Cancel, Save, Close, Entry, Scroll, End,
+    ClearSearch=End, SandProfile, MixedProfile, DrawProfile, AzaleaProfile, UndoProfile, MagicBack, MagicLink, MagicToggle
 };
 constexpr bool row(int id){return id>=First && id<TabRestore;}
 static_assert(TabRestore==features.size());
-constexpr Mask special=allFeatures & ~(bit(Feature::magicBedrock)-1);
+constexpr Mask special=allFeatures & ~(bit(Feature::gatewaySand)-1);
 constexpr int windowRows=12;
 struct Group {
     int column;
@@ -42,7 +43,7 @@ inline constexpr Group groups[]={
     {1,"交易与兑换",false,{Feature::D6,Feature::D7}},
     {1,"药箭与击杀",false,{Feature::A1,Feature::A2,Feature::F13,Feature::campfireXP}},
     {1,"红石与附魔书",false,{Feature::seaLantern,Feature::D3a,Feature::D4,Feature::D5}},
-    {1,"特殊装置与容器",true,{Feature::magicBedrock,Feature::pickleBedrock,Feature::magicWater,Feature::infiniteBlock,Feature::detachedBlock,Feature::pistonRecovery,Feature::airBedrock,Feature::portalBlock,Feature::shulkerNesting}},
+    {1,"特殊装置与容器",true,{Feature::pickleBedrock,Feature::shulkerNesting}},
     {1,"凋灵",true,{Feature::witherBreak,Feature::witherHits}},
 };
 struct ItemPos { int column=-1, index=-1, group=-1; };
@@ -105,7 +106,7 @@ static_assert([]{
         if((positions[i].column>=0)!=(pageOf(i)==TabRestore))return false;
     return true;
 }());
-struct RowLayout { float y=0; bool heading=false; };
+struct RowLayout { float y=0; int heading=0; };
 inline constexpr auto listRows=[]{
     std::array<std::array<RowLayout,features.size()>,maxScroll+1> layouts{};
     for(int first=0;first<=maxScroll;++first)for(int col:{0,1}){
@@ -114,10 +115,11 @@ inline constexpr auto listRows=[]{
         int count=0;
         for(int i=start;i<end;++i)count+=head(i);
         float y=56;
-        float gap=count>1?(292.f-19*windowRows-16*count)/(count-1):0;
+        int height=count>4?12:16;
+        float gap=count>1?(292.f-19*windowRows-height*count)/(count-1):0;
         for(int i=start;i<end;++i){
-            if(head(i))y+=16.f+(i==start?0.f:gap);
-            layouts[first][slot(col,i)]={y,head(i)};
+            if(head(i))y+=height+(i==start?0.f:gap);
+            layouts[first][slot(col,i)]={y,head(i)?height:0};
             y+=19;
         }
     }
@@ -142,7 +144,7 @@ struct Layout {
     static constexpr float thumb=track*windowRows/perColumn, travel=track-thumb;
     float thumbTop(int first)const{return oy+k*(56+arrow+travel*first/maxScroll);}
     Rect control(int id,int first=0)const{
-        if(id>=TabRestore && id<=TabFix)return map({10.f+132.f*(id-TabRestore),32,128,20});
+        if(id>=TabRestore && id<=Magic)return map({10.f+99.f*(id-TabRestore),32,95,20});
         if(row(id)){
             if(pageOf(id)==TabRestore){
                 if(!visible(id,TabRestore,first))return {};
@@ -179,13 +181,13 @@ struct Layout {
 // common device names so a player can find both sand switches with "ss".
 inline constexpr std::string_view initials[]={
     "xbjjqsg","jszlcsjkcm","ptdjhcjy","skddjhcjy","shzjmslj ysj","zlzjmslj ysj",
-    "jcljcfxj","zycmdjzk","ywlkhscj","yhdrstysjy gh","hjdhsdd","mfpjy",
-    "mdzymss shuasha","ydkqwxfk","ydkqpjy","qyhqt","hqxjcsmfk",
+    "jcljcfxj","zycmdjzk","ywlkhscj","yhdrstysjy gh","hjdhsdd",
+    "mdzymss shuasha","qyhqt",
     "stqc","ddswshsndbh","mdmtyjshxf","ldlqdxf","dlzsyehhqcm",
     "fwjstzdmjm","swqsccsm","swqsczym","dlsjh10kpk","dlsjjg10k",
     "dxsblnt","dclmczbh","hsgbszxf","jsdzzjhdbxzz","qybydsjy","qybdysj",
     "hlnscqsc","rgsg","ynjsjpzx","xbhsdd","scsyssh","hyfjsdh tnt",
-    "mdcsmss mdmss shuasha","hpcddsyfk","mfhqsfk","zymsfk cj choujiang","sysbssw","fkstflmn fl fenli","cchshht hsht ht piston",
+    "mdcsmss mdmss shuasha","hpcddsyfk","zymsfk cj choujiang","sysbssw",
     "java qkrjz rjz ruojiazai lazy chunk","xjjydc jz dysc nether roof"
 };
 static_assert(std::size(initials)==features.size());
@@ -207,6 +209,21 @@ inline bool matches(int id,std::string_view query){
 }
 struct State {
     bool open=false,error=false;
+    bool magicOpen=false;
+    magic::Status magicMode=magic::Status::Missing;
+    std::string magicNotice;
+    void showMagic(magic::Status mode){
+        magicMode=mode;magicOpen=true;magicNotice.clear();focus=MagicBack;
+        hover=None;editing=false;cancelPress();
+    }
+    void leaveMagic(){
+        magicOpen=false;focus=Magic;hover=None;cancelPress();
+    }
+    void stepMagic(int d){
+        keyboard=true;
+        int count=magic::available(magicMode)?3:2;
+        focus=MagicBack+(focus-MagicBack+d+count)%count;
+    }
     Mask draft{},baseline{};
     int focus=None,hover=None,pressed=None,page=TabRestore,first=0;
     float grip=-1;
@@ -238,7 +255,7 @@ struct State {
     void cancelPress(){pressed=None;grip=-1;}
     int top()const{return filtered()?offset:first;}
     int limit()const{
-        if(profiles)return 0;
+        if(magicOpen || profiles)return 0;
         if(filtered())return std::max(0,(count+1)/2-windowRows);
         return page==TabRestore?maxScroll:0;
     }
@@ -251,6 +268,7 @@ struct State {
         return -1;
     }
     bool shown(int id)const{
+        if(magicOpen)return id==MagicBack || id==MagicLink || (id==MagicToggle && magic::available(magicMode));
         if(id==Scroll)return limit()>0;
         if(id==ClearSearch)return !query.empty();
         if(id>=SandProfile && id<=UndoProfile)return profiles;
@@ -261,6 +279,7 @@ struct State {
         return i>=offset*2 && i<(offset+windowRows)*2;
     }
     Rect bounds(Layout const& l,int id)const{
+        if(magicOpen && shown(id))return l.map({10.f+132*(id-MagicBack),313,128,28});
         if(id==ClearSearch)return l.map({216,5,18,18});
         if(id>=SandProfile && id<=UndoProfile)return l.map({10,79.f+52*(id-SandProfile),392,46});
         if(row(id) && filtered()){
@@ -273,6 +292,11 @@ struct State {
     int hit(Layout const& l,float x,float y)const{
         if(!l.k)return None;
         if(!open)return l.entry.hit(x,y)?Entry:None;
+        if(magicOpen){
+            for(int id=MagicBack;id<=MagicToggle;++id)
+                if(shown(id) && bounds(l,id).hit(x,y))return id;
+            return None;
+        }
         if(shown(ClearSearch) && bounds(l,ClearSearch).hit(x,y))return ClearSearch;
         if(shown(Scroll) && l.control(Scroll).hit(x,y))return Scroll;
         for(int i=TabRestore;i<=Close;++i)if(l.control(i).hit(x,y))return i;
@@ -534,6 +558,35 @@ void draw(Layout const& l, State const& s, Paint& p,bool saved=false){
     box({2,27,408,1},dark);
     box({10,8,3,13},green);
     txt(l.map({19,4,56,21}),"额外设置",white,1.1f);
+    if(s.magicOpen){
+        box({10,34,392,316},0x303537);
+        txt(l.map({22,48,370,24}),"方块实体魔法",white,1.26f);
+        txt(l.map({22,80,370,20}),"FeixiangTMC / FixBlockActorMagic",green,1.06f);
+        txt(l.map({22,105,370,18}),"由独立客户端插件提供。请先备份世界。",white);
+        auto mode=s.magicMode;
+        bool valid=magic::available(mode);
+        bool on=mode==magic::Status::On;
+        box({20,141,372,81},0x1a1e1f);
+        std::string status=valid?(on?"下次启动时加载":"下次启动时停用"):
+            mode==magic::Status::Missing?"尚未安装":"插件文件异常，未更改";
+        txt(l.map({30,150,352,20}),status,valid?green:amber,1.1f);
+        std::string help=valid?"仅切换插件清单文件名，完全重启游戏后生效。":
+            mode==magic::Status::Missing?"从 GitHub 下载客户端包，退出游戏后解压至 mods。":
+            "请检查插件目录内的 DLL 和清单，避免同时存在两份。";
+        txt(l.map({30,180,352,22}),help,white,.9f);
+        txt(l.map({22,239,370,22}),"独立管理，不受全开、全关、恢复默认或取消影响。",white,.9f);
+        txt(l.map({22,268,370,22}),"停用前请停止装置。停用插件不会撤销世界变化。",amber,.9f);
+        if(!s.magicNotice.empty())txt(l.map({22,359,370,22}),s.magicNotice,amber,.9f);
+        for(int id=MagicBack;id<=MagicToggle;++id){
+            if(!s.shown(id))continue;
+            auto r=s.bounds(l,id);
+            bool hot=id==hover;
+            bevel(r,hot?0x337a22:0xd5d7d8,hot?0x83ce53:0xffffff,hot?0x235416:0x85878b,l.k);
+            txt(r,id==MagicBack?"返回":id==MagicLink?"打开 GitHub":on?"下次启动停用":"下次启动启用",
+                hot?white:dark,.96f,true);
+        }
+        p.finish();return;
+    }
     auto field=l.control(Search);
     slab(field,s.editing || hover==Search?green:0x60686a);
     box({80,6,154,16},0x171b1c);
@@ -558,6 +611,9 @@ void draw(Layout const& l, State const& s, Paint& p,bool saved=false){
         slab({r.x,r.y+r.h-2*l.k,r.w,2*l.k},active?green:hot?0xa1ae9d:dark);
         txt(r,tabs[i-TabRestore],active?0xb5fa92:white,.98f,true);
     }
+    auto magicBtn=l.control(Magic);
+    slab(magicBtn,hover==Magic?0x51664f:0x393e41);
+    txt(magicBtn,"魔法开关",hover==Magic?green:amber,.98f,true);
     if(s.profiles){
         txt(l.map({11,56,390,21}),"选择配置预设，保存后生效。按 Esc 返回。",green,.94f);
         constexpr char const* labels[]={"双门刷沙","刷沙与抽奖同开","折跃门抽奖","仅杜鹃花丛","撤销这次的全部改动"};
@@ -565,8 +621,8 @@ void draw(Layout const& l, State const& s, Paint& p,bool saved=false){
             "开末地门、折跃门刷沙，关折跃门刷方块。保留其余设置。",
             "开两种刷沙和折跃门抽奖。落沙走刷沙，从背包丢方块抽奖。",
             "开折跃门刷方块，关折跃门刷沙。末地门和其余设置不变。",
-            "只开普通与盛开的杜鹃花丛挤压，其余 44 项全部关闭。",
-            "还原打开本面板时的 48 项选择。"
+            "只开普通与盛开的杜鹃花丛挤压，其余 39 项全部关闭。",
+            "还原打开本面板时的 41 项选择。"
         };
         for(int i=SandProfile;i<=UndoProfile;++i){
             auto r=s.bounds(l,i);
@@ -603,9 +659,10 @@ void draw(Layout const& l, State const& s, Paint& p,bool saved=false){
         bool wide=!s.filtered() && s.page!=TabRestore;
         if(!s.filtered() && !wide && listRows[s.first][i].heading){
             auto& group=groups[positions[i].group];
-            auto x=10.f+193*positions[i].column, y=listRows[s.first][i].y-16;
-            txt(l.map({x+1,y,99,15}),group.label,group.caution?amber:green,.92f);
-            box({x+94,y+7,93,1},0x454c4e);
+            float h=float(listRows[s.first][i].heading);
+            auto x=10.f+193*positions[i].column, y=listRows[s.first][i].y-h;
+            txt(l.map({x+1,y,99,h-1}),group.label,group.caution?amber:green,.92f);
+            box({x+94,y+h/2,93,1},0x454c4e);
         }
         bool active=has(s.draft,f.id),hot=i==hover;
         int stripe=s.filtered()?s.resultIndex(i)/2:wide?i:positions[i].index;
@@ -637,7 +694,7 @@ void draw(Layout const& l, State const& s, Paint& p,bool saved=false){
     std::string hint="应用于本机主持的世界，下次进入世界时生效。";
     if(s.profiles)hint="选择预设只修改草稿。取消将放弃本次所有修改。";
     else if(s.filtered()){
-        hint="下方全开、全关与恢复默认对所有分类生效。";
+        hint="下方全开、全关与恢复默认仅影响内置项目。";
         if(row(hover) && s.shown(hover))hint=features[hover].help;
     }else if(s.page==TabRestore){
         hint="滚轮上下浏览，或拖动右侧滑块。保存后重新进入世界生效。";
@@ -645,14 +702,15 @@ void draw(Layout const& l, State const& s, Paint& p,bool saved=false){
         if(hover==Scroll || s.grip>=0)hint="左列 "+std::to_string(firstRow(0,s.first)+1)+"–"+std::to_string(firstRow(0,s.first)+windowRows)+" / "+std::to_string(columnRows[0])+"    右列 "+std::to_string(firstRow(1,s.first)+1)+"–"+std::to_string(firstRow(1,s.first)+windowRows)+" / "+std::to_string(columnRows[1]);
     }
     if(s.editing || hover==Search)hint="搜索全部分类，例如 ss 刷沙、ysj 药水箭、A1 或 gateway。";
+    if(hover==Magic)hint="管理 FixBlockActorMagic，或打开 GitHub 查看安装说明。";
     if(hover==EnabledOnly)hint="只看各分类中已开启的项目，关闭后会从筛选结果移除。";
     if(hover==Presets)hint="刷沙、折跃门抽奖、仅杜鹃花丛或撤销本次全部修改。";
     bool split=s.splitGate() && !s.profiles && !s.editing &&
         (hover==int(Feature::gatewaySand) || hover==int(Feature::gatewayBlocks) || hover==Save || hover==None);
     if(split)hint="折跃门两项已开启。落沙走刷沙，丢出的方块物品抽奖。";
-    if(hover==AllOn)hint="打开全部 48 项，含无限方块与破基岩。";
-    if(hover==AllOff)hint="关闭全部 48 项，已发生的世界变化不会回滚。";
-    if(hover==Reset)hint="开启常规 11 项，关闭 35 项可选功能。";
+    if(hover==AllOn)hint="打开全部 41 项，不改变独立魔法开关。";
+    if(hover==AllOff)hint="关闭全部 41 项，已发生的世界变化不会回滚。";
+    if(hover==Reset)hint="开启常规 11 项，关闭 30 项可选功能。";
     if(hover==Cancel||hover==Close)hint="放弃这次修改，返回开始界面。";
     if(s.error)hint="保存失败，请检查配置文件和写入权限后重试。";
     txt(l.map({16,354,382,20}),hint,s.error?0xff9b91:split?amber:0xdce3e4,.88f);

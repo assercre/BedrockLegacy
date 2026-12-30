@@ -46,26 +46,8 @@ inline bool isMiddle(float n) { const float d=n-std::floor(n); return d>=.45f &&
 inline bool atCenter(float x,float z,bool natural,bool cage,bool cluster){
     return enabled(Feature::S1) && cluster && natural && !cage && isMiddle(x) && isMiddle(z);
 }
-inline bool airEnabled(){
-    return enabled(Feature::infiniteBlock) || enabled(Feature::airBedrock) || enabled(Feature::portalBlock);
-}
-inline bool isTwin(std::string_view id){
-    if(!id.starts_with("minecraft:"))return false;
-    id.remove_prefix(10);
-    return id=="tall_grass" || id=="large_fern" || id=="sunflower" || id=="lilac" ||
-           id=="peony" || id=="rose_bush" || (id.ends_with("_door") && id!="iron_door" && id.find("copper")==id.npos);
-}
 inline bool isBox(std::string_view id){
     return id.starts_with("minecraft:") && (id=="minecraft:shulker_box" || id.ends_with("_shulker_box"));
-}
-inline bool copyable(std::string_view id){
-    // Only ordinary block states. Block entities are checked separately at the source.
-    if(!id.starts_with("minecraft:") || isTwin(id) || isBox(id))return false;
-    id.remove_prefix(10);
-    for(auto fragment:{"portal","gateway","piston","structure","command_block","moving_block","water","lava","bedrock",
-                       "barrier","jigsaw","light_block","allow","deny","border_block","bubble_column","fire","slime","honey_block","reserved","invisible"})
-        if(id.find(fragment)!=id.npos)return false;
-    return !id.empty() && id!="air" && id!="unknown" && id!="info_update" && id!="invisible_bedrock";
 }
 inline bool isSand(std::string_view n){return n=="minecraft:sand" || n=="minecraft:red_sand";}
 // Only the main-island -> outer-island route is a block lottery.

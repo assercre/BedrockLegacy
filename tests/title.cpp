@@ -60,10 +60,6 @@ static void filterStress(){
         s.activate(id,noWrite);
         assert(!s.dirty());
     }
-    search("fkstfl");
-    assert(s.resultIndex(int(Feature::detachedBlock))>=0);
-    search("cchshht");
-    assert(s.resultIndex(int(Feature::pistonRecovery))>=0);
     search("ss");
     assert(s.resultIndex(int(Feature::endPortalSand))>=0 && s.resultIndex(int(Feature::gatewaySand))>=0);
     search("zym");
@@ -162,9 +158,63 @@ static void filterStress(){
     assert(s.back());s.back();s.keyboard=false;s.hover=Save;
     Recording gatePaint;draw(layout,s,gatePaint);
     assert(gatePaint.display.dump().find("落沙走刷沙，丢出的方块物品抽奖")!=std::string::npos);
-    std::cout<<"PASS filters: all 48 keys, 81 screen sizes, 65536 preset masks and 500000 input events.\n";
+    std::cout<<"PASS filters: all 41 keys, 81 screen sizes, 65536 preset masks and 500000 input events.\n";
+}
+static void magicRegression(){
+    using magic::Status;
+    auto root=fs::temp_directory_path()/("legacy-magic-test-"+std::to_string(GetCurrentProcessId()));
+    assert(fs::create_directory(root));
+    auto dir=root/"FixBlockActorMagic";
+    assert(magic::inspect(dir)==Status::Missing && !magic::toggle(dir,Status::On));
+    fs::create_directory(dir);
+    auto m=dir/magic::active, off=dir/magic::parked;
+    Config manifest={{"type","native"},{"name","FixBlockActorMagic"},{"entry","FixBlockActorMagic.dll"},{"platform","client"},{"version","1.0.2"}};
+    writeDocument(m,manifest);
+    assert(magic::inspect(dir)==Status::Invalid);
+    auto dll=dir/"FixBlockActorMagic.dll";
+    std::ofstream(dll)<<"test fixture";
+    auto check=[&](Status mode){
+        State s;s.begin(defaults);
+        s.draft^=bit(Feature::S1);
+        s.showMagic(mode);
+        assert(!s.limit() && s.shown(MagicToggle)==magic::available(mode));
+        auto l=Layout::place(500,420);
+        assert(s.hit(l,l.control(Save).x,l.control(Save).y)==None);
+        for(int i=MagicBack;i<=MagicToggle;++i)if(s.shown(i)){
+            auto r=s.bounds(l,i);
+            assert(s.hit(l,r.x+r.w/2,r.y+r.h/2)==i);
+            assert(s.focus==i);
+            s.stepMagic(1);
+        }
+        assert(s.focus==MagicBack);
+        Recording out;draw(l,s,out);assert(out.finished);
+        if(mode==Status::On)std::ofstream("magic-paint.json")<<out.display.dump();
+        s.leaveMagic();
+        assert(!s.magicOpen && s.draft==(defaults^bit(Feature::S1)) && s.focus==Magic);
+    };
+    for(auto mode:{Status::Missing,Status::On,Status::Off,Status::Invalid})check(mode);
+    for(int i=0;i<500;++i){
+        assert(magic::toggle(dir,Status::On));
+        assert(magic::inspect(dir)==Status::Off && !fs::exists(m));
+        assert(!magic::toggle(dir,Status::On));
+        assert(magic::toggle(dir,Status::Off));
+        assert(readDocument(m)==manifest && !fs::exists(off));
+    }
+    writeDocument(off,manifest);
+    assert(magic::inspect(dir)==Status::Invalid && !magic::toggle(dir,Status::On));
+    assert(readDocument(m)==manifest && readDocument(off)==manifest);
+    fs::remove(off);
+    for(auto k:{"entry","name","platform","type"}){
+        auto invalid=manifest;invalid[k]="different";writeDocument(m,invalid);
+        assert(!magic::toggle(dir,Status::On) && readDocument(m)==invalid);
+    }
+    std::ofstream(m)<<"{";
+    assert(magic::inspect(dir)==Status::Invalid);
+    fs::remove(dll);fs::remove(m);fs::remove(dir);fs::remove(root);
+    std::cout<<"PASS external magic switch: 1000 transitions, stale state, conflicts, missing and invalid installations.\n";
 }
 int main(){
+    magicRegression();
     filterStress();
     assert(foreground("start_screen","start_screen",false));
     assert(foreground("start.start_screen","",false));
@@ -225,8 +275,8 @@ int main(){
                             int id=slot(col,k+firstRow(col,first));
                             auto item=listRows[first][id];
                             auto group=positions[id].group;
-                            assert(item.heading==(group!=lastGroup));
-                            assert(item.y-(item.heading?16:0)>=end);
+                            assert(bool(item.heading)==(group!=lastGroup));
+                            assert(item.y-item.heading>=end);
                             lastGroup=group;end=item.y+18;
                         }
                         assert(end==347);
@@ -243,10 +293,12 @@ int main(){
     auto old=readDocument(path);
     for(int i=13;i<TabRestore;++i)old.erase(features[i].key);
     old["custom"]=42;
+    // Retired JSON keys are inert and must survive a downgrade.
+    old["magicBedrock"]=true;old["pistonRecovery"]=true;
     writeDocument(path,old);
     assert(upgradeFeatures(path));
     auto upgraded=readDocument(path);
-    assert(upgraded.size()==features.size()+2 && upgraded["custom"]==42 && decode(upgraded)==defaults);
+    assert(upgraded.size()==features.size()+4 && upgraded["custom"]==42 && decode(upgraded)==defaults);
     for(int i=13;i<TabRestore;++i)assert(upgraded.at(features[i].key)==false);
     for(int i=0;i<Close;i++){
         assert(placeOf(order[i])==i);
@@ -306,18 +358,18 @@ int main(){
     }
     s.begin(defaults);
     s.activate(TabGameplay,write);
-    s.activate(17,write);
+    s.activate(int(Feature::instantDeath),write);
     s.activate(TabFix,write);
-    s.activate(19,write);
+    s.activate(int(Feature::endPortalLava),write);
     s.activate(TabRestore,write);
-    s.activate(18,write); // A hidden row cannot be toggled.
+    s.activate(int(Feature::hostileScaling),write); // A hidden row cannot be toggled.
     assert(s.draft==(defaults|bit(Feature::instantDeath)|bit(Feature::endPortalLava)));
     s.activate(Cancel,write);
     for(int page=TabRestore;page<=TabFix;page++){
         s.begin(defaults);s.activate(page,write);
         int current=s.focus,visits=0;
         do{s.step(1);assert(visible(s.focus,page,s.first));++visits;}while(s.focus!=current && visits<=Close);
-        assert(visits==(page==TabRestore?50:page==TabFix?16:15));
+        assert(visits==(page==TabRestore?44:page==TabFix?17:16));
     }
     // Scrolling must not move the user's edits or leave an invisible target armed.
     s.begin(defaults);
@@ -330,7 +382,7 @@ int main(){
     for(int k=0;k<10;++k)s.wheel(-1);
     assert(s.first==maxScroll && !s.dirty());
     s.wheel(0);assert(s.first==maxScroll);
-    auto tail=slot(1,perColumn-1);
+    auto tail=slot(1,columnRows[1]-1);
     s.activate(tail,never);
     auto changed=defaults^bit(features[tail].id);
     assert(s.draft==changed);
@@ -342,7 +394,7 @@ int main(){
     assert(s.first==0 && s.draft==changed);
     s.jump(true);assert(s.first==maxScroll && s.focus==slot(0,columnRows[0]-1));
     s.horizontal(1);assert(s.focus==tail);
-    for(int k=perColumn-1;k>0;--k){
+    for(int k=columnRows[1]-1;k>0;--k){
         s.vertical(-1);
         assert(s.focus==slot(1,k-1) && visible(s.focus,s.page,s.first));
     }
@@ -407,10 +459,12 @@ int main(){
     auto merged=(defaults&~bit(Feature::S1)&~bit(Feature::D7))|bit(Feature::diagnostics);
     assert(activeFeatures.load()==merged && decode(readDocument(path))==merged);
     assert(readDocument(path).at("other").at("keep")==43);
+    auto retained=readDocument(path);
+    assert(retained.at("magicBedrock")==true && retained.at("pistonRecovery")==true);
     auto safe=activeFeatures.load();
     {std::ofstream t(path);t<<"{";}
     try{saveFeatures(path,0);assert(false);}catch(...){}
     assert(activeFeatures.load()==safe && fs::file_size(path)==1);
     fs::remove(path);
-    std::cout<<"PASS title menu: "<<grids<<" layouts, 10 scroll positions, wheel, drag, 2097152 masks, 48 save/reload cycles, keyboard, cancel, defaults and write errors.\n";
+    std::cout<<"PASS title menu: "<<grids<<" layouts, 7 scroll positions, wheel, drag, 2097152 masks, 41 save/reload cycles, keyboard, cancel, defaults and write errors.\n";
 }

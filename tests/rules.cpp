@@ -112,23 +112,9 @@ static void endSandStress(){
 int main() {
     landingAndShellRegression();
     endSandStress();
-    assert(!enabled(Feature::magicBedrock) && !enabled(Feature::gatewaySand));
-    assert(!airEnabled() && !enabled(Feature::shulkerNesting));
-    for(auto f:{Feature::airBedrock,Feature::infiniteBlock,Feature::portalBlock}){
-        activeFeatures.fetch_or(bit(f));assert(airEnabled());
-        activeFeatures.fetch_and(~bit(f));assert(!airEnabled());
-    }
-    assert(isTwin("minecraft:tall_grass") && isTwin("minecraft:wooden_door"));
-    assert(isTwin("minecraft:large_fern") && isTwin("minecraft:sunflower"));
-    for(auto s:{"addon:wooden_door","minecraft:iron_door","minecraft:oak_trapdoor","minecraft:short_grass"})
-        assert(!isTwin(s));
+    assert(!enabled(Feature::gatewaySand) && !enabled(Feature::shulkerNesting));
     assert(isBox("minecraft:shulker_box") && isBox("minecraft:undyed_shulker_box") && isBox("minecraft:red_shulker_box"));
     assert(!isBox("example:red_shulker_box") && !isBox("minecraft:shulker_shell"));
-    for(auto s:{"minecraft:stone","minecraft:glass","minecraft:red_sand","minecraft:tnt"})
-        assert(copyable(s));
-    for(auto s:{"minecraft:air","minecraft:portal","minecraft:bedrock","minecraft:slime","minecraft:sticky_piston",
-                "minecraft:moving_block","minecraft:command_block","minecraft:water","minecraft:shulker_box","addon:stone"})
-        assert(!copyable(s));
     assert(outerGatePair(96,75,-16,-1024,76,224));
     assert(!outerGatePair(-1024,76,224,96,75,-16));
     assert(!outerGatePair(20,75,-16,511,76,0));

@@ -36,28 +36,47 @@ LL_TYPE_INSTANCE_HOOK(FastDeath,ll::memory::HookPriority::Normal,Mob,&Mob::$die,
         death->mTicks=19;
 }
 using DamageCause=SharedTypes::Legacy::ActorDamageCause;
+static Actor* mountFor(Actor&);
 LL_TYPE_INSTANCE_HOOK(EndContact,ll::memory::HookPriority::Normal,BlockType,endTarget,void,
                       BlockSource& r,BlockPos const& pos,Actor& a){
     if(endSandContact(r,pos,a))return;
-    if(!enabled(Feature::endPortalLava) || a.mRemoved || a.isClientSide() ||
-       r.getBlock(pos).getTypeName()!="minecraft:end_portal" || !a.isAlive())
+    if(a.mRemoved || a.isClientSide() || r.getBlock(pos).getTypeName()!="minecraft:end_portal")
         return origin(r,pos,a);
-    bool lava=Actor::isInLiquid(SharedTypes::v1_26_20::MaterialType::Lava,r,a.getAABB(),{});
+    auto transfer=[&](){
+        if(enabled(Feature::riderPortal) && mountFor(a))return;
+        origin(r,pos,a);
+    };
+    if(!enabled(Feature::endPortalLava))return transfer();
+    if(!a.isAlive()){
+        if(a.mLastHurtCause==DamageCause::Lava || a.mLastHurtCause==DamageCause::Fire)return;
+        return transfer();
+    }
+    constexpr auto material=SharedTypes::v1_26_20::MaterialType::Lava;
+    auto const& box=a.getAABB();
+    bool submerged=Actor::isInLiquid(material,r,box,{});
+    // A medium slime can clip the lava above the portal just enough to
+    // take contact fire damage without passing the immersion test. Require
+    // both a fresh direct fire hit and lava inside the actual body bounds.
+    bool edge=!submerged && a.mWasHurtThisTick && a.mLastHurtCause==DamageCause::Fire &&
+              r.containsMaterial(box,material);
+    bool lava=submerged || edge;
     if(enabled(Feature::diagnostics))
         note("PortalLava | "+a.getTypeName()+" lava="+std::to_string(lava)+" hp="+std::to_string(a.getHealth())+
-             " last="+std::to_string(int(a.mLastHurtCause))+" hurt="+std::to_string(a.mWasHurtThisTick));
+             " last="+std::to_string(int(a.mLastHurtCause))+" hurt="+std::to_string(a.mWasHurtThisTick)+
+             " edge="+std::to_string(edge)+" y="+std::to_string(box.min.y)+".."+std::to_string(box.max.y));
     if(lava && !a.isFireImmune() && !(a.mWasHurtThisTick && a.mLastHurtCause==DamageCause::Lava)){
         // A wide actor may touch more than one portal block in a single tick.
         static thread_local uint64_t tick=0;
         static thread_local std::set<int64_t> handled;
         auto now=r.getLevel().getCurrentTick().tickID;
         if(now!=tick){handled.clear();tick=now;}
-        if(!handled.insert(a.getOrCreateUniqueID().rawID).second)return origin(r,pos,a);
+        if(!handled.insert(a.getOrCreateUniqueID().rawID).second)return transfer();
         a.hurtByCause(4.f,DamageCause::Lava);
-        if(enabled(Feature::diagnostics))note("PortalLava | before transfer hp="+std::to_string(a.getHealth()));
+        if(enabled(Feature::diagnostics))note("PortalLava | before transfer hp="+std::to_string(a.getHealth())+
+            " "+a.getTypeName()+" edge="+std::to_string(edge));
         if(a.mRemoved || !a.isAlive())return;
     }
-    origin(r,pos,a);
+    transfer();
 }
 
 // Direct entity damage is shared by mobs and non-mob entities. Classify the

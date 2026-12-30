@@ -2,6 +2,10 @@ static Actor* mountFor(Actor& a){
     Actor* m=a.getVehicle();
     if(!m)m=&a;
     if(m->isPlayer() || !m->hasPassenger() || m->hasPlayerPassenger() || m->getVehicle() || !m->hasCategory(ActorCategory::Mob))return nullptr;
+    // Do not split a second passenger or a stack that cannot be
+    // represented by this one-mount, one-rider crossing.
+    auto vehicle=m->getEntityContext().tryGetComponent<VehicleComponent>();
+    if(!vehicle || vehicle->mPassengers.get().size()!=1)return nullptr;
     auto passenger=m->getFirstPassenger();
     if(!passenger || !passenger->hasCategory(ActorCategory::Mob) || passenger->isPlayer() ||
        passenger->hasPassenger() || passenger->getVehicle()!=m)return nullptr;
@@ -100,6 +104,7 @@ static uintptr_t netherTarget=0;
 LL_TYPE_INSTANCE_HOOK(NetherContact,ll::memory::HookPriority::Normal,BlockType,netherTarget,void,
                       BlockSource& r,BlockPos const& p,Actor& a){
     if(a.isClientSide() || a.mRemoved || a.isPlayer() || cooling(a) || r.getBlock(p).getTypeName()!="minecraft:portal")return origin(r,p,a);
+    if(enabled(Feature::riderPortal) && mountFor(a))return;
     if(enabled(Feature::entityPortal) && !shotType(a) && a.canChangeDimensionsUsingPortal())gateExit(a);
     return origin(r,p,a);
 }
@@ -209,7 +214,7 @@ static void findRide(Actor& a,BlockSource& r){
     }
 }
 static bool beginCrossing(Crossing& q,Actor& m,Actor& p){
-    if(cooling(m) || int(m.getDimensionId())!=q.source || p.getVehicle()!=&m ||
+    if(!m.isAlive() || !p.isAlive() || cooling(m) || cooling(p) || int(m.getDimensionId())!=q.source || p.getVehicle()!=&m ||
        m.getFirstPassenger()!=&p || mountFor(m)!=&m)return false;
     auto& r=m.getDimension().getBlockSourceFromMainChunkSource();
     auto const& b=r.getBlock(q.door);
@@ -221,18 +226,33 @@ static bool beginCrossing(Crossing& q,Actor& m,Actor& p){
         if(!dest)return false;
     }
     if(enabled(Feature::diagnostics))note("Travel | crossing "+m.getTypeName()+" + "+p.getTypeName()+" at "+coords(q.door));
-    p.stopRiding(true,false,false,true);
-    if(p.getVehicle())return false;
     ++q.retry;
-    if(end){
-        // Vanilla handles platform creation and the return spawn for us.
-        b.getBlockType().entityInside(r,q.door,m);
-        b.getBlockType().entityInside(r,q.door,p);
-    }else{
-        cooldown(m);cooldown(p);
-        q.door=BlockPos(*dest);
-        m.teleport(*dest,DimensionType(q.target));
-        p.teleport(*dest,DimensionType(q.target));
+    ActorDimensionTransferRequest request{};
+    request.mFromId=DimensionType(q.source);
+    request.mToId=DimensionType(q.target);
+    request.mExplicitTarget.get()=dest;
+    request.mTargetPolicy=dest?ActorDimensionTransferRequest::TargetPolicy::ForceExplicit:ActorDimensionTransferRequest::TargetPolicy::LegacyAuto;
+    auto& level=m.getLevel();
+    // Begin with the pair still mounted. The engine can replace either actor
+    // during transfer, so only use fresh lookups after crossing dimensions.
+    level.entityChangeDimension(m,request);
+    auto* landed=level.fetchEntity(q.mount,false);
+    if(landed && int(landed->getDimensionId())!=q.target){
+        // A rejected request must not strand an ejected rider at the entry.
+        auto* original=level.fetchEntity(q.rider,false);
+        if(original && original->getDimensionId()==landed->getDimensionId() && !original->getVehicle() &&
+           !landed->hasPassenger() && original->isAlive() && landed->isAlive())original->startRiding(*landed,true);
+        return false;
+    }
+    if(landed)dest=landed->getPosition();
+    if(dest)q.door=BlockPos(*dest);
+    auto* passenger=level.fetchEntity(q.rider,false);
+    if(passenger && passenger->isAlive() && int(passenger->getDimensionId())==q.source && !passenger->getVehicle()){
+        // Finish the same group operation before any actor can tick. Never
+        // depend on the rider colliding with another portal block.
+        request.mExplicitTarget.get()=dest;
+        if(dest)request.mTargetPolicy=ActorDimensionTransferRequest::TargetPolicy::ForceExplicit;
+        level.entityChangeDimension(*passenger,request);
     }
     return true;
 }
@@ -244,12 +264,15 @@ static bool linkAtExit(Crossing& q,Actor& m,Actor& p){
     if(here!=q.target && ++q.retry<=40)return false;
     // If vanilla rejected a transfer, restore the pair at its original door.
     if(here!=q.target && here!=q.source)return true;
-    if(p.getVehicle()==&m)return true;
+    if(p.getVehicle()==&m){
+        if(here==q.target){cooldown(m);cooldown(p);}
+        return true;
+    }
     if(p.getVehicle() || m.hasPassenger() || m.getVehicle() || p.hasPassenger())return true;
     auto delta=m.getPosition()-p.getPosition();
     if(std::abs(delta.x)>=5 || std::abs(delta.y)>=5 || std::abs(delta.z)>=5)return true;
     bool ok=p.startRiding(m,true);
-    if(ok){cooldown(m);cooldown(p);}
+    if(ok){cooldown(m);cooldown(p);m.positionPassenger(p);}
     if(enabled(Feature::diagnostics))note("Travel | remounted "+std::to_string(ok)+" d="+std::to_string(here));
     return ok || ++q.retry>48;
 }
@@ -260,8 +283,11 @@ static void finishRides(Level& level){
         auto& q=it->second;
         auto m=level.fetchEntity(q.mount,false),p=level.fetchEntity(q.rider,false);
         if(!q.retry){
-            if(m && p && beginCrossing(q,*m,*p)){++it;continue;}
-        }else if(!m || !p){
+            if(!m || !p || !beginCrossing(q,*m,*p)){it=crossings.erase(it);continue;}
+            m=level.fetchEntity(q.mount,false);
+            p=level.fetchEntity(q.rider,false);
+        }
+        if(!m || !p){
             if(!q.sleeping){q.sleeping=true;dirty=true;}
             bool wait=!m && !p;
             if(wait && q.source!=2 && q.target!=2){

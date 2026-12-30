@@ -43,3 +43,5 @@ FEATURE(pickleBedrock, false, "海泡菜顶掉所有方块", "点相邻方块的
 FEATURE(magicWater, false, "魔法 · 获取水方块", "活塞把钟从玻璃底座推到悬空处时，以水方块代替钟掉落。")
 FEATURE(gatewayBlocks, false, "折跃门刷方块", "主岛丢方块物品，重进后穿门抽奖。与刷沙同开时，沙和红沙请从背包丢出。")
 FEATURE(immortalMob, false, "双药水不死生物", "1 点生命的非玩家生物同刻受到瞬间治疗和伤害。普通攻击不致死，再受致命魔法可击杀。")
+FEATURE(detachedBlock, false, "方块实体分离模拟", "配合移动空气装置。推到位后可拆样本，拆黏液块停机。仅开门方块获取时可延迟点火。")
+FEATURE(pistonRecovery, false, "拆除活塞后回填", "配合无限方块。新装置拆掉原活塞才出料，放回暂停。要拆样本请同时开启分离模拟。")

@@ -1,4 +1,152 @@
 // Dedicated isolated lab only.
+// Lab-only. An explicit marker starts a single sweep over the 26.60
+// creature entries. Track the original ID, not other mobs at the landing.
+static void portalSweep(Level& level,BlockSource& r){
+    static constexpr struct {char const* name; ActorType type;} species[]={
+        {"Chicken",ActorType::Chicken},
+        {"Cow",ActorType::Cow},
+        {"Pig",ActorType::Pig},
+        {"Sheep",ActorType::Sheep},
+        {"Wolf",ActorType::Wolf},
+        {"Villager",ActorType::Villager},
+        {"MushroomCow",ActorType::MushroomCow},
+        {"Squid",ActorType::Squid},
+        {"Rabbit",ActorType::Rabbit},
+        {"Bat",ActorType::Bat},
+        {"IronGolem",ActorType::IronGolem},
+        {"SnowGolem",ActorType::SnowGolem},
+        {"Ocelot",ActorType::Ocelot},
+        {"Horse",ActorType::Horse},
+        {"PolarBear",ActorType::PolarBear},
+        {"Llama",ActorType::Llama},
+        {"Parrot",ActorType::Parrot},
+        {"Dolphin",ActorType::Dolphin},
+        {"Donkey",ActorType::Donkey},
+        {"Mule",ActorType::Mule},
+        {"SkeletonHorse",ActorType::SkeletonHorse},
+        {"ZombieHorse",ActorType::ZombieHorse},
+        {"Zombie",ActorType::Zombie},
+        {"Creeper",ActorType::Creeper},
+        {"Skeleton",ActorType::Skeleton},
+        {"Spider",ActorType::Spider},
+        {"PigZombie",ActorType::PigZombie},
+        {"Slime",ActorType::Slime},
+        {"EnderMan",ActorType::EnderMan},
+        {"Silverfish",ActorType::Silverfish},
+        {"CaveSpider",ActorType::CaveSpider},
+        {"Ghast",ActorType::Ghast},
+        {"LavaSlime",ActorType::LavaSlime},
+        {"Blaze",ActorType::Blaze},
+        {"ZombieVillager",ActorType::ZombieVillager},
+        {"Witch",ActorType::Witch},
+        {"Stray",ActorType::Stray},
+        {"Husk",ActorType::Husk},
+        {"WitherSkeleton",ActorType::WitherSkeleton},
+        {"Guardian",ActorType::Guardian},
+        {"ElderGuardian",ActorType::ElderGuardian},
+        {"Shulker",ActorType::Shulker},
+        {"Endermite",ActorType::Endermite},
+        {"Vindicator",ActorType::Vindicator},
+        {"Phantom",ActorType::Phantom},
+        {"IllagerBeast",ActorType::IllagerBeast},
+        {"Turtle",ActorType::Turtle},
+        {"Cat",ActorType::Cat},
+        {"EvocationIllager",ActorType::EvocationIllager},
+        {"Vex",ActorType::Vex},
+        {"Pufferfish",ActorType::Pufferfish},
+        {"Salmon",ActorType::Salmon},
+        {"Drowned",ActorType::Drowned},
+        {"Tropicalfish",ActorType::Tropicalfish},
+        {"Fish",ActorType::Fish},
+        {"Panda",ActorType::Panda},
+        {"Pillager",ActorType::Pillager},
+        {"VillagerV2",ActorType::VillagerV2},
+        {"ZombieVillagerV2",ActorType::ZombieVillagerV2},
+        {"WanderingTrader",ActorType::WanderingTrader},
+        {"Fox",ActorType::Fox},
+        {"Bee",ActorType::Bee},
+        {"Piglin",ActorType::Piglin},
+        {"Hoglin",ActorType::Hoglin},
+        {"Strider",ActorType::Strider},
+        {"Zoglin",ActorType::Zoglin},
+        {"PiglinBrute",ActorType::PiglinBrute},
+        {"Goat",ActorType::Goat},
+        {"GlowSquid",ActorType::GlowSquid},
+        {"Axolotl",ActorType::Axolotl},
+        {"Warden",ActorType::Warden},
+        {"Frog",ActorType::Frog},
+        {"Tadpole",ActorType::Tadpole},
+        {"Allay",ActorType::Allay},
+        {"TraderLlama",ActorType::TraderLlama},
+        {"Camel",ActorType::Camel},
+        {"Sniffer",ActorType::Sniffer},
+        {"Breeze",ActorType::Breeze},
+        {"Armadillo",ActorType::Armadillo},
+        {"Bogged",ActorType::Bogged},
+        {"Creaking",ActorType::Creaking},
+        {"HappyGhast",ActorType::HappyGhast},
+        {"CopperGolem",ActorType::CopperGolem},
+        {"Nautilus",ActorType::Nautilus},
+        {"ZombieNautilus",ActorType::ZombieNautilus},
+        {"Parched",ActorType::Parched},
+        {"CamelHusk",ActorType::CamelHusk},
+        {"SulfurCube",ActorType::SulfurCube},
+        {"Frostbite",ActorType::Frostbite},
+        {"WitherBoss",ActorType::WitherBoss},
+        {"Dragon",ActorType::Dragon}
+    };
+    static size_t index=0;
+    static int step=0;
+    static ActorUniqueID id{},rideId{};
+    static bool started=false;
+    auto block=r.getBlock({12,199,14}).getTypeName();
+    bool mounted=block=="minecraft:lapis_block";
+    if(!mounted && block!="minecraft:amethyst_block")return;
+    if(index>=std::size(species))return;
+    auto [name,type]=species[index];
+    auto log=[&](std::string s){note(std::string("LegacyLab Sweep ")+name+" "+s);};
+    auto spawn=[&](ActorType kind)->Actor*{
+        auto ent=level.getActorFactory().createSpawnedActor(ActorDefinitionIdentifier(kind,"minecraft:entity_spawned"),
+            nullptr,Vec3(6.5f,200.1f,9.5f),Vec2(0.f,0.f));
+        if(!ent.tryUnwrap())return nullptr;
+        return level.addEntity(r,std::move(ent));
+    };
+    if(!step){
+        id={};rideId={};started=false;
+        if(mounted && (type==ActorType::Dragon || type==ActorType::WitherBoss)){log("boss");++index;return;}
+        auto* a=spawn(type);
+        if(!a){log("unavailable");++index;return;}
+        id=a->getOrCreateUniqueID();
+        if(mounted){
+            auto* p=a->getFirstPassenger();
+            if(!p){
+                auto riderType=type==ActorType::ZombieNautilus?ActorType::Drowned:
+                    type==ActorType::IllagerBeast?ActorType::Pillager:
+                    type==ActorType::Strider?ActorType::PigZombie:ActorType::Skeleton;
+                p=spawn(riderType);
+                if(!p || !p->startRiding(*a,false)){
+                    if(p)p->remove();
+                    a->remove();log("not-rideable");++index;return;
+                }
+            }
+            rideId=p->getOrCreateUniqueID();
+            if(p->getVehicle()!=a){log("setup-failed");p->remove();a->remove();++index;return;}
+            started=true;
+        }
+        log("start "+a->getTypeName()+" hp="+std::to_string(a->getHealth())+" immune="+std::to_string(a->isFireImmune()));
+        step=1;return;
+    }
+    if(++step<8)return;
+    auto* a=level.fetchEntity(id,false);
+    auto* p=started?level.fetchEntity(rideId,false):nullptr;
+    if(a)log("finish d="+std::to_string(int(a->getDimensionId()))+" hp="+std::to_string(a->getHealth())+
+             " pair="+std::to_string(p && p->getVehicle()==a && a->getFirstPassenger()==p && p->getDimensionId()==a->getDimensionId()));
+    else log("absent");
+    if(p)p->remove();
+    if(a)a->remove();
+    step=0;++index;
+}
+
 static void gameplayProbe(Level& level){
     static bool seeded=false;
     auto clock=level.getCurrentTick().tickID;
@@ -19,7 +167,7 @@ static void gameplayProbe(Level& level){
            !a->isType(ActorType::Skeleton) && !a->isType(ActorType::Zombie))continue;
         auto cd=a->getEntityContext().tryGetComponent<PortalCooldownDurationComponent>();
         auto dt=a->getEntityContext().tryGetComponent<DimensionTransitionComponent>();
-        if(clock%3==0 || (cd && cd->mInsidePortalTimeTicks))note("LegacyLab PT "+std::to_string(clock)+" "+a->getTypeName()+
+        if(shotType(*a) || clock%3==0 || (cd && cd->mInsidePortalTimeTicks))note("LegacyLab PT "+std::to_string(clock)+" "+a->getTypeName()+
             " d="+std::to_string(int(a->getDimensionId()))+" p="+coords(p)+" can="+std::to_string(a->canChangeDimensionsUsingPortal())+
             " cd="+std::to_string(cd?cd->mCurrentPortalCooldownTicks:-1)+" in="+std::to_string(cd?cd->mInsidePortalTimeTicks:-1)+
             " dt="+std::to_string(bool(dt))+" ride="+std::to_string(bool(a->getVehicle()))+" on="+std::to_string(a->hasPassenger()));
@@ -31,6 +179,7 @@ static void gameplayProbe(Level& level){
     auto dim=level.getDimension(0).lock();if(!dim)return;
     auto& r=dim->getBlockSourceFromMainChunkSource();
     if(!r.areChunksFullyLoaded({0,200,10},0))return;
+    portalSweep(level,r);
     static int trial=0;
     static std::vector<ActorUniqueID> batch;
     bool rider=r.getBlock({11,99,12}).getTypeName()=="minecraft:emerald_block";
@@ -127,11 +276,16 @@ static void gameplayProbe(Level& level){
     for(auto* a:level.getRuntimeActorList()){
         if(!a || a->mRemoved)continue;
         auto const& v=a->getPosition();
+        if((a->getTypeName()=="minecraft:zombie_nautilus" || a->getTypeName()=="minecraft:drowned") &&
+           ((v.y>=198 && v.y<=205) || int(a->getDimensionId())==2))
+            note("LegacyLab ride "+std::to_string(tick)+" "+a->getTypeName()+" d="+std::to_string(int(a->getDimensionId()))+
+                 " id="+std::to_string(a->getOrCreateUniqueID().rawID)+" vehicle="+std::to_string(a->getVehicle()?a->getVehicle()->getOrCreateUniqueID().rawID:0)+
+                 " rider="+std::to_string(a->getFirstPassenger()?a->getFirstPassenger()->getOrCreateUniqueID().rawID:0));
         if((v.y<198 || v.y>205 || v.x< -2 || v.x>16 || v.z<0 || v.z>16) && int(a->getDimensionId())!=2)continue;
         auto death=a->getEntityContext().tryGetComponent<DeathTickingComponent>();
         int hp=a->getHealth();
         if(int(a->getDimensionId())==2 && a->getTypeName()!="minecraft:cow" && a->getTypeName()!="minecraft:pig" && !a->isType(ActorType::Spider) &&
-           !a->isType(ActorType::Skeleton) && !a->isType(ActorType::Zombie))continue;
+           !a->isType(ActorType::Skeleton) && !a->isType(ActorType::Zombie) && !a->isType(ActorType::Slime))continue;
         if((!death || !death->mTicks) && tick%10 && !a->mWasHurtThisTick)continue;
         std::string n=a->getTypeName();
         if(a->isType(ActorType::ItemEntity))n+=":"+static_cast<ItemActor*>(a)->mItem.get().getTypeName();

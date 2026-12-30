@@ -23,7 +23,9 @@ if not dll.is_file() or b"LegacyLab" in dll.read_bytes():
 saved=config.read_bytes() if config.exists() else None
 on=json.loads((root/"all-on.json").read_text())
 on["diagnostics"]=True
-new={"infiniteBlock","airBedrock","shulkerNesting","portalBlock","instantDeath","endPortalLava","hostileScaling","zeroLooting","projectilePortal","entityPortal","riderPortal","riderGateway","witherBreak","witherHits","oakDirt","jungleBranch","mangroveRoot","R1","D1","F13","S3","S2","S7","D3a","D4","D5","endPortalSand","pickleBedrock","magicWater","gatewayBlocks","immortalMob"}
+on["detachedBlock"]=False  # Regression checks below require physical sample removal to stop the rig.
+on["pistonRecovery"]=False
+new={"infiniteBlock","airBedrock","shulkerNesting","portalBlock","instantDeath","endPortalLava","hostileScaling","zeroLooting","projectilePortal","entityPortal","riderPortal","riderGateway","witherBreak","witherHits","oakDirt","jungleBranch","mangroveRoot","R1","D1","F13","S3","S2","S7","D3a","D4","D5","endPortalSand","pickleBedrock","magicWater","gatewayBlocks","immortalMob","detachedBlock","pistonRecovery"}
 old={k:v for k,v in on.items() if k not in new}
 old.update(S1=False,custom=44)
 def run(name,options,commands):
@@ -211,7 +213,131 @@ replaceitem block 9 181 12 slot.container 0 red_shulker_box 1
 replaceitem block 9 180 12 slot.container 0 keep diamond 1
 replaceitem block 9 181 12 slot.container 0 keep emerald 1
 @0.3""".splitlines()
+oak_stroke="""fill -1 179 13 5 183 15 air
+setblock 0 180 14 piston ["facing_direction"=4]
+setblock 1 180 14 slime
+setblock 1 181 14 oak_log ["pillar_axis"="x"]
+setblock 2 179 14 dirt
+setblock 2 180 14 sunflower
+setblock -1 180 14 redstone_block
+@0.6
+testforblock 2 180 14 slime
+testforblock 2 181 14 oak_log ["pillar_axis"="x"]
+""".splitlines()
+
+def check_recovery():
+    opts=dict.fromkeys(on,False)
+    opts.update(infiniteBlock=True,detachedBlock=True,pistonRecovery=True,diagnostics=True)
+    empty="testforblock 3 180 14 air"
+    log='testforblock 3 180 14 oak_log ["pillar_axis"="x"]'
+    remove="setblock 0 180 14 air"
+    clear="setblock 3 180 14 air"
+    stop="setblock 2 180 14 air"
+    retract=["setblock -1 180 14 air","@0.5",empty]
+    s=run("recovery-stroke",opts,oak_stroke+[empty,"setblock 2 181 14 air"]+retract)
+    assert "Air | detached 3,180,14 minecraft:oak_log" in s
+    s=run("recovery-off",{**opts,"pistonRecovery":False},[empty,remove,"@0.45",empty,
+           'setblock 0 180 14 sticky_piston ["facing_direction"=4]'])
+    assert "Air | restored " in s
+    s=run("recovery-reload",opts,[empty,remove,"@0.35",log,
+        'setblock 0 180 14 piston ["facing_direction"=4]',clear,"@0.35",empty,
+        "setblock 0 180 14 stone","@0.35",log]+[clear,"@0.2",log]*16+[
+        "setblock 3 180 14 chest","@0.35","testforblock 3 180 14 chest",
+        'setblock 3 180 14 oak_log ["pillar_axis"="z"]',"@0.3",
+        'testforblock 3 180 14 oak_log ["pillar_axis"="z"]',clear,"@0.35",log,
+        stop,"@0.3",clear,"@0.35",empty])
+    assert "Air | removed 3,180,14" in s
+    # Physical samples use the null data slot. Confirm this record survives restart.
+    opts["detachedBlock"]=False
+    run("recovery-physical",opts,oak_stroke+[empty]+retract)
+    s=run("recovery-physical-reload",opts,[empty,remove,"@0.35",log,
+          "setblock 2 181 14 air","@0.3",clear,"@0.35",empty])
+    assert "Air | removed 3,180,14" in s
+    print("PASS | recovery stroke, retraction, toggle, restart, pistons, obstruction, 16 refills, physical and detached samples")
+
+def check_directions():
+    opts=dict.fromkeys(on,False)
+    opts.update(infiniteBlock=True,detachedBlock=True,pistonRecovery=True,diagnostics=True)
+    # The eastbound rig has its base across X=0 from the target chunk.
+    rigs=[(-1,195,10,1,0,4),(5,199,10,-1,0,5),(5,203,10,0,1,2),(5,207,10,0,-1,3)]
+    cmds=["fill -2 194 7 6 208 13 air"]
+    targets=[]
+    for x,y,z,dx,dz,f in rigs:
+        def pos(i,h=0):
+            return f"{x+dx*i} {y+h} {z+dz*i}"
+        cmds.extend([f'setblock {pos(0)} piston ["facing_direction"={f}]',
+            f"setblock {pos(1)} slime",f"setblock {pos(1,1)} glass",
+            f"setblock {pos(2,-1)} dirt",f"setblock {pos(2)} sunflower",
+            f"setblock {pos(-1)} redstone_block","@0.45",f"testforblock {pos(2)} slime",
+            f"testforblock {pos(2,1)} glass",f"setblock {pos(2,1)} air",
+            f"setblock {pos(-1)} air"])
+        targets.append((pos(0),pos(2),pos(3)))
+    for count in (0,2,4):
+        if count:
+            cmds.extend(f"setblock {base} air" for base,_,_ in targets[count-2:count])
+        cmds.append("@0.5")
+        for i,(_,_,out) in enumerate(targets):
+            cmds.append(f"testforblock {out} "+("glass" if i<count else "air"))
+    cmds.extend(f"setblock {slime} air" for _,slime,_ in targets)
+    cmds.extend(["@0.4","fill -2 194 7 6 208 13 air"])
+    s=run("recovery-directions",opts,cmds)
+    for _,_,out in targets:
+        assert "Air | detached "+out.replace(" ",",")+" minecraft:glass" in s
+    print("PASS | four horizontal piston directions, independent release, loaded chunk boundary")
+
+def check_detached():
+    opts=dict.fromkeys(on,False)
+    opts.update(infiniteBlock=True,detachedBlock=True,diagnostics=True)
+    # Confirm one normal piston stroke and remove the physical sample.
+    stage=oak_stroke+"""testforblock 3 180 14 oak_log ["pillar_axis"="x"]
+setblock 2 181 14 air
+setblock 3 180 14 air
+@0.3
+testforblock 3 180 14 oak_log ["pillar_axis"="x"]
+setblock 2 181 14 stone
+setblock 3 180 14 iron_block
+@0.3
+testforblock 3 180 14 iron_block
+setblock 3 180 14 air
+@0.3
+testforblock 3 180 14 oak_log ["pillar_axis"="x"]
+testforblock 2 181 14 stone""".splitlines()
+    s=run("detach",opts,stage)
+    assert "Air | detached 3,180,14 minecraft:oak_log" in s
+    run("detach-off",{**opts,"detachedBlock":False},[
+        "setblock 3 180 14 air","@0.45","testforblock 3 180 14 air"])
+    # Enabling the new option must not rebind an older, immediate source.
+    s=run("detach-reload",{**opts,"pistonRecovery":True},[
+        'testforblock 3 180 14 oak_log ["pillar_axis"="x"]',
+        "testforblock 2 181 14 stone","setblock 3 180 14 chest",
+        "@0.35","testforblock 3 180 14 chest","setblock 3 180 14 air",
+        "@0.3",'testforblock 3 180 14 oak_log ["pillar_axis"="x"]',
+        "setblock 2 180 14 air","@0.25","setblock 3 180 14 air",
+        "@0.4","testforblock 3 180 14 air"])
+    assert "Air | removed 3,180,14" in s
+    # Light the frame after the move and after removing the sample.
+    start=active[:active.index("setblock 3 180 6 fire")]
+    portal=start+["setblock -1 180 6 redstone_block","@0.22",
+                  "setblock 2 181 6 air","setblock 3 180 6 fire",
+                  "@0.5","testforblock 3 180 6 air","testfor @e[type=item,x=0,y=181,z=6,r=4]"]
+    s=run("detach-portal",{**opts,"infiniteBlock":False,"portalBlock":True},portal)
+    assert "Air | portal window 3,180,6" in s and s.count("Air | dropped minecraft:portal")==1
+    late=start+["setblock -1 180 6 redstone_block","@1.5","setblock 3 180 6 fire",
+                "@0.45","testforblock 3 180 6 portal"]
+    s=run("detach-expired",{**opts,"infiniteBlock":False,"portalBlock":True},late)
+    assert "Air | portal window 3,180,6" in s and "Air | dropped" not in s
+    print("PASS | detached oak axis, blocked output, switch, reload, dismantle, portal window and expiry")
+
 try:
+    if "--directions" in sys.argv:
+        check_directions()
+        sys.exit(0)
+    if "--recovery" in sys.argv:
+        check_recovery()
+        sys.exit(0)
+    if "--detached" in sys.argv:
+        check_detached()
+        sys.exit(0)
     s=run("active",on,active)
     for msg in ("Air | active 3,180,14 minecraft:glass","Air | cleared bedrock 3,180,10",
                 "Air | dropped minecraft:portal","Magic | paired",

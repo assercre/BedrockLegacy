@@ -11,12 +11,12 @@ OUT=ROOT/"dist"
 OUT.mkdir(exist_ok=True)
 docs=["docs/title.png","docs/search.png","docs/presets.png","docs/more.png","docs/gameplay.png","docs/fixes.png","README.md","GUIDE.md","装置核对.md","验证记录.md","config.example.json","azalea-only.json","all-on.json"]
 # Configuration presets are kept in sync with the options actually parsed.
-VERSION="0.5.7"
+VERSION="0.5.10"
 rows=re.findall(r'^FEATURE\((\w+), (true|false), "([^"]+)", "([^"]+)"\)',
                 (ROOT/"src/Toggles.inc").read_text(encoding="utf-8"),re.M)
 flags={key for key, *_ in rows}|{"diagnostics"}
-assert len(flags)==45 and len(rows)==44
-assert {k for k,d,_,_ in rows if d=="false"}=={"gatewaySand","endPortalSand","magicBedrock","pickleBedrock","magicWater","gatewayBlocks","immortalMob","infiniteBlock","airBedrock","shulkerNesting","portalBlock","instantDeath","endPortalLava","hostileScaling","zeroLooting","projectilePortal","entityPortal","riderPortal","riderGateway","witherBreak","witherHits","oakDirt","jungleBranch","mangroveRoot","R1","D1","F13","S3","S2","S7","D3a","D4","D5"}
+assert len(flags)==47 and len(rows)==46
+assert {k for k,d,_,_ in rows if d=="false"}=={"gatewaySand","endPortalSand","magicBedrock","pickleBedrock","magicWater","gatewayBlocks","immortalMob","detachedBlock","pistonRecovery","infiniteBlock","airBedrock","shulkerNesting","portalBlock","instantDeath","endPortalLava","hostileScaling","zeroLooting","projectilePortal","entityPortal","riderPortal","riderGateway","witherBreak","witherHits","oakDirt","jungleBranch","mangroveRoot","R1","D1","F13","S3","S2","S7","D3a","D4","D5"}
 adapter=json.loads((ROOT/"client/modmenu.json").read_text(encoding="utf-8"))
 editor,=adapter["config"]["files"]
 assert editor["path"]=="config/config.json" and editor["listedOnly"] and editor["hidden"]==["diagnostics"]
@@ -33,7 +33,7 @@ assert [("特性恢复 · "+name,re.findall(r"Feature::(\w+)",ids)) for name,ids
     (s["title"],[o["key"] for o in s["options"]]) for s in editor["sections"] if s["title"].startswith("特性恢复")
 ]
 for preset,disabled in [
-    ("config.example.json",{"diagnostics","gatewaySand","endPortalSand","magicBedrock","pickleBedrock","magicWater","gatewayBlocks","immortalMob","infiniteBlock","airBedrock","shulkerNesting","portalBlock","instantDeath","endPortalLava","hostileScaling","zeroLooting","projectilePortal","entityPortal","riderPortal","riderGateway","witherBreak","witherHits","oakDirt","jungleBranch","mangroveRoot","R1","D1","F13","S3","S2","S7","D3a","D4","D5"}),
+    ("config.example.json",{"diagnostics","gatewaySand","endPortalSand","magicBedrock","pickleBedrock","magicWater","gatewayBlocks","immortalMob","detachedBlock","pistonRecovery","infiniteBlock","airBedrock","shulkerNesting","portalBlock","instantDeath","endPortalLava","hostileScaling","zeroLooting","projectilePortal","entityPortal","riderPortal","riderGateway","witherBreak","witherHits","oakDirt","jungleBranch","mangroveRoot","R1","D1","F13","S3","S2","S7","D3a","D4","D5"}),
     ("all-on.json",{"diagnostics"}),
     ("azalea-only.json",flags-{"azalea","floweringAzalea"}),
 ]:

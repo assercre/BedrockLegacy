@@ -1,10 +1,10 @@
 # BedrockLegacy · 基岩版生电与机制修复
 
-为 **Windows x64 基岩版 26.60 + LeviLamina** 提供 44 个独立开关。用杜鹃花丛搭刷怪塔，让潜影贝顶起药水箭，或让沙子穿过末地门后继续下落。单人世界和专用服务器都可以按装置选用。
+为 **Windows x64 基岩版 26.60 + LeviLamina** 提供 46 个独立开关。用杜鹃花丛搭刷怪塔，让潜影贝顶起药水箭，或让沙子穿过末地门后继续下落。单人世界和专用服务器都可以按装置选用。
 
-**[下载 0.5.7 Beta 1](https://github.com/assercre/BedrockLegacy/releases/tag/v0.5.7-beta.1)** · [使用指南](GUIDE.md) · [装置图解](装置核对.md) · [测试记录](验证记录.md) · [反馈 Bug](https://github.com/assercre/BedrockLegacy/issues/new?template=bug.yml) · [许愿旧特性](https://github.com/assercre/BedrockLegacy/issues/new?template=feature.yml)
+**[下载 0.5.10 Beta 1](https://github.com/assercre/BedrockLegacy/releases/tag/v0.5.10-beta.1)** · [使用指南](GUIDE.md) · [装置图解](装置核对.md) · [测试记录](验证记录.md) · [反馈 Bug](https://github.com/assercre/BedrockLegacy/issues/new?template=bug.yml) · [许愿旧特性](https://github.com/assercre/BedrockLegacy/issues/new?template=feature.yml)
 
-## 特性恢复 · 37 项
+## 特性恢复 · 39 项
 
 | 游戏内分组 | 可以做什么 |
 | --- | --- |
@@ -14,7 +14,7 @@
 | **交易与兑换** · 2 | 多次治愈村民叠加折扣，用鹦鹉螺壳换下溺尸手中的三叉戟。 |
 | **药箭与击杀** · 4 | 伤害箭和治疗箭仅在药效直接击杀时直穿留箭。潜影贝可反复顶箭。营火能点燃实体、烧车和清理经验球，保留掉落物。 |
 | **红石与附魔书** · 4 | 分别控制海晶灯和信标导电，手持时运书采收，使用火焰附加书点燃营火、蜡烛或 TNT。 |
-| **特殊装置与容器** · 7 | 双活塞或移动空气破基岩、海泡菜顶掉方块、获取水方块和下界传送门方块、无限方块、潜影盒嵌套。 |
+| **特殊装置与容器** · 9 | 双活塞或移动空气破基岩、海泡菜顶掉方块、获取水方块和下界传送门方块、无限方块、方块实体分离模拟、拆除活塞后回填、潜影盒嵌套。 |
 | **凋灵** · 2 | 将受击后的破块延迟和受击间隔分别设为 10 游戏刻。 |
 
 ## 本体修改与问题修复
@@ -43,8 +43,8 @@
 
 | 使用场景 | 下载页选包 | 如何启用 |
 | --- | --- | --- |
-| 单人或本机主持联机 | [client](https://github.com/assercre/BedrockLegacy/releases/tag/v0.5.7-beta.1) · 游戏 1.26.60.5 / LeviLamina 26.60.14 | 开始界面按 **F7** → 额外设置 → 保存并返回，再进入世界。本机主持的世界共用配置。 |
-| Windows 专用服 | [server](https://github.com/assercre/BedrockLegacy/releases/tag/v0.5.7-beta.1) · BDS 1.26.60.6 / LeviLamina 26.60.7 | 首次启动后停服，编辑 `mods/BedrockLegacy/config/config.json`，保存并重启。 |
+| 单人或本机主持联机 | [client](https://github.com/assercre/BedrockLegacy/releases/tag/v0.5.10-beta.1) · 游戏 1.26.60.5 / LeviLamina 26.60.14 | 开始界面按 **F7** → 额外设置 → 保存并返回，再进入世界。本机主持的世界共用配置。 |
+| Windows 专用服 | [server](https://github.com/assercre/BedrockLegacy/releases/tag/v0.5.10-beta.1) · BDS 1.26.60.6 / LeviLamina 26.60.7 | 首次启动后停服，编辑 `mods/BedrockLegacy/config/config.json`，保存并重启。 |
 
 > **请先用存档副本试机。** 营火默认会烧毁矿车。折跃门刷沙和刷方块同开时，下落的沙和红沙走刷沙路线，丢出的方块物品会投入抽奖。海泡菜可替换容器，使用前请清空物品。
 

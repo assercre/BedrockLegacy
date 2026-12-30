@@ -60,6 +60,10 @@ static void filterStress(){
         s.activate(id,noWrite);
         assert(!s.dirty());
     }
+    search("fkstfl");
+    assert(s.resultIndex(int(Feature::detachedBlock))>=0);
+    search("cchshht");
+    assert(s.resultIndex(int(Feature::pistonRecovery))>=0);
     search("ss");
     assert(s.resultIndex(int(Feature::endPortalSand))>=0 && s.resultIndex(int(Feature::gatewaySand))>=0);
     search("zym");
@@ -75,7 +79,7 @@ static void filterStress(){
     s.begin(allFeatures);
     assert(s.splitGate());
     s.activate(EnabledOnly,noWrite);
-    assert(s.only && s.count==TabRestore && s.limit()==10);
+    assert(s.only && s.count==TabRestore && s.limit()==(TabRestore+1)/2-windowRows);
     for(float w:{190,240,320,360,412,500,640,960,1280})
     for(float h:{120,160,180,220,254,300,360,540,720}){
         auto l=Layout::place(w,h);
@@ -158,7 +162,7 @@ static void filterStress(){
     assert(s.back());s.back();s.keyboard=false;s.hover=Save;
     Recording gatePaint;draw(layout,s,gatePaint);
     assert(gatePaint.display.dump().find("落沙走刷沙，丢出的方块物品抽奖")!=std::string::npos);
-    std::cout<<"PASS filters: all 44 keys, 81 screen sizes, 65536 preset masks and 500000 input events.\n";
+    std::cout<<"PASS filters: all 46 keys, 81 screen sizes, 65536 preset masks and 500000 input events.\n";
 }
 int main(){
     filterStress();
@@ -313,7 +317,7 @@ int main(){
         s.begin(defaults);s.activate(page,write);
         int current=s.focus,visits=0;
         do{s.step(1);assert(visible(s.focus,page,s.first));++visits;}while(s.focus!=current && visits<=Close);
-        assert(visits==(page==TabRestore?48:page==TabFix?16:13));
+        assert(visits==(page==TabRestore?50:page==TabFix?16:13));
     }
     // Scrolling must not move the user's edits or leave an invisible target armed.
     s.begin(defaults);
@@ -408,5 +412,5 @@ int main(){
     try{saveFeatures(path,0);assert(false);}catch(...){}
     assert(activeFeatures.load()==safe && fs::file_size(path)==1);
     fs::remove(path);
-    std::cout<<"PASS title menu: "<<grids<<" layouts, 8 scroll positions, wheel, drag, 2097152 masks, 44 save/reload cycles, keyboard, cancel, defaults and write errors.\n";
+    std::cout<<"PASS title menu: "<<grids<<" layouts, 10 scroll positions, wheel, drag, 2097152 masks, 46 save/reload cycles, keyboard, cancel, defaults and write errors.\n";
 }

@@ -205,6 +205,16 @@
                 "description": "黏液块推动双格植物后，按上方样本补齐空出的目标格。"
               },
               {
+                "key": "detachedBlock",
+                "label": "方块实体分离模拟",
+                "description": "配合移动空气装置。推到位后可拆样本，拆黏液块停机。仅开门方块获取时可延迟点火。"
+              },
+              {
+                "key": "pistonRecovery",
+                "label": "拆除活塞后回填",
+                "description": "配合无限方块。新装置拆掉原活塞才出料，放回暂停。要拆样本请同时开启分离模拟。"
+              },
+              {
                 "key": "airBedrock",
                 "label": "移动空气破基岩",
                 "description": "移动空气装置仅清除前方一格基岩，保留相邻方块。"

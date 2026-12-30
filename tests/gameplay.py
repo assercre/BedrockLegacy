@@ -384,6 +384,9 @@ setblock 9 100 12 fire
 @1.5
 execute in nether run testfor @e[type=spider]
 execute in nether run testfor @e[type=skeleton]
+execute in nether run kill @e[type=spider,x=1,y=100,z=1,r=12]
+execute in nether run kill @e[type=skeleton,x=1,y=100,z=1,r=12]
+@1.3
 setblock 12 99 12 gold_block
 @0.75
 setblock 12 99 12 lapis_block
@@ -493,6 +496,48 @@ standard=list(cases)
 cases.update(extra)
 switches.update(travel=["projectilePortal","entityPortal","riderPortal","riderGateway"],
                 trees=["oakDirt","jungleBranch","mangroveRoot"],wither=["witherBreak","witherHits"])
+# Extra portal tests are opt-in. Use an isolated world with the End landing loaded.
+base_portal="""difficulty normal
+time set midnight
+kill @e[type=!player,x=6,y=200,z=9,r=10]
+execute in the_end run kill @e[type=!player,x=100,y=50,z=0,r=14]
+@1.3
+fill 0 198 4 12 210 14 air
+fill 0 199 4 12 199 14 glass
+fill 2 200 6 10 201 12 glass
+fill 3 200 7 9 200 11 end_portal""".splitlines()
+for case,liquid in (("slimeDry","air"),("slimeFlow","flowing_lava"),("slimeContact","lava"),("slimeFall","lava")):
+    y=206 if case=="slimeFall" else 200.1
+    cases[case]=base_portal+[f"fill 3 201 7 9 201 11 {liquid}","@0.4"]+[f"summon slime 6.5 {y} 9.5"]*32+["@1.2"]
+    switches[case]=["endPortalLava","endPortalSand"]
+for case in ("sweepLava","sweepDry","sweepRide"):
+    marker="lapis_block" if case=="sweepRide" else "amethyst_block"
+    liquid="lava" if case=="sweepLava" else "air"
+    cases[case]=["gamerule mobgriefing false"]+base_portal+[f"fill 3 201 7 9 201 11 {liquid}",
+                  f"setblock 12 199 14 {marker}","@16" if case=="sweepRide" else "@43","setblock 12 199 14 air","gamerule mobgriefing true"]
+    switches[case]=["endPortalLava","endPortalSand","riderPortal"]
+cases["rideStack"]="""difficulty normal
+time set midnight
+kill @e[type=!player,x=6,y=200,z=9,r=7]
+execute in the_end run kill @e[type=zombie_nautilus,x=100,y=50,z=0,r=12]
+execute in the_end run kill @e[type=drowned,x=100,y=50,z=0,r=12]
+fill 0 198 4 12 210 14 air
+fill 0 199 4 12 199 14 glass
+fill 5 200 8 7 204 10 glass
+fill 6 200 9 6 204 9 air
+summon zombie_nautilus 6.5 200 9.5
+ride @e[type=zombie_nautilus,x=6,y=200,z=9,r=3,c=1] summon_rider drowned
+@0.5
+testfor @e[type=drowned,x=6,y=200,z=9,r=3]
+setblock 6 201 9 end_portal
+setblock 6 200 9 end_portal
+@1
+testfor @e[type=drowned,x=6,y=200,z=9,r=10]
+testfor @e[type=zombie_nautilus,x=6,y=200,z=9,r=10]
+execute in the_end run testfor @e[type=zombie_nautilus,x=100,y=50,z=0,r=12]
+execute in the_end run testfor @e[type=drowned,x=100,y=50,z=0,r=12]
+@1""".splitlines()
+switches["rideStack"]=["riderPortal"]
 def run(case):
     options={key:key in switches[case] or key=="diagnostics" for key in defaults}
     config.write_text(json.dumps(options))
@@ -502,6 +547,33 @@ def run(case):
                    stdout=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW|subprocess.BELOW_NORMAL_PRIORITY_CLASS)
     s=re.sub(r"\x1b\[[0-9;]*m","",(root/(".build/session-"+name+".log")).read_text(encoding="utf8"))
     assert "Quit correctly" in s and "hook failed" not in s
+    if case=="rideStack":
+        start=s.index("Travel | crossing minecraft:zombie_nautilus + minecraft:drowned")
+        sample=r"LegacyLab ride (\d+) minecraft:(drowned|zombie_nautilus) d=(\d+) id=(-?\d+) vehicle=(-?\d+) rider=(-?\d+)"
+        before=re.findall(sample,s[:start])
+        vehicle,passenger=next((uid,rider) for t,k,d,uid,v,rider in reversed(before)
+                                 if k=="zombie_nautilus" and d=="0" and rider!="0")
+        after=re.findall(sample,s[start:])
+        assert after and {row[1] for row in after if row[0]==after[0][0]}=={"drowned","zombie_nautilus"}
+        assert all(d=="2" and ((uid==vehicle and rider==passenger) or (uid==passenger and v==vehicle))
+                   for t,k,d,uid,v,rider in after)
+    if case.startswith("slime"):
+        hp={int(v) for v in re.findall(r"minecraft:slime d2 .*?hp=(\d+)",s)}
+        if case=="slimeDry":
+            assert hp=={1,4,16},hp
+        else:
+            assert 12 in hp and hp<={1,12},hp
+            if case!="slimeFall":
+                assert "before transfer hp=0 minecraft:slime edge=1" in s
+                assert "minecraft:slime lava=0 hp=3 last=6" not in s
+    if case.startswith("sweep"):
+        rows=re.findall(r"LegacyLab Sweep (\w+) (.+)",s)
+        assert len({k for k,_ in rows})==91
+        if case=="sweepRide":
+            pairs=[(k,v) for k,v in rows if v.startswith("finish")]
+            assert pairs and all("d=2" in v and "pair=1" in v for k,v in pairs),pairs
+            assert not any(v in ("absent","setup-failed") for k,v in rows)
+        print(case, "outcomes",sum(v.startswith("finish") for k,v in rows),flush=True)
     if case=="loot":
         rows=re.findall(r"LOOT minecraft:(\w+) (before|after).*?mean=([0-9.]+)",s)
         means=[float(v) for _,_,v in rows]

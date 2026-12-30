@@ -8,6 +8,9 @@
 #endif
 #include <ll/api/event/world/ServerLevelTickEvent.h>
 #include <mc/world/level/Level.h>
+#include <mc/world/level/ActorDimensionTransferRequest.h>
+#include <mc/deps/vanilla_components/StrictActorIDEntityContextPair.h>
+#include <mc/entity/components/VehicleComponent.h>
 #include <mc/world/level/chunk/LevelChunk.h>
 #include <mc/world/phys/AABB.h>
 #include <mc/world/actor/ActorCategory.h>
@@ -142,7 +145,7 @@ static bool settings(){
     fs::create_directories(settingsFile.parent_path());
     if(!upgradeFeatures(settingsFile))logger().warn("Read-only config, using in-memory defaults for missing options");
     loadFeatures(settingsFile);
-    logger().info("BedrockLegacy 0.5.7 | active mask "+std::to_string(activeFeatures.load()));
+    logger().info("BedrockLegacy 0.5.10 | active mask "+std::to_string(activeFeatures.load()));
     return true;
 }
 static std::string stringAt(Json::Value const& obj,char const* name){
@@ -436,7 +439,7 @@ class Plugin {
     }
     bool netherHook=false,treeHook=false,fireHook=false,portalHook=false;
     void blocks(){
-        if(!netherHook && (interactive || enabled(Feature::entityPortal))){
+        if(!netherHook && (interactive || enabled(Feature::entityPortal) || enabled(Feature::riderPortal))){
             netherTarget=contactTarget("minecraft:portal");
             if(netherTarget && netherTarget!=contactTarget("minecraft:air") && netherTarget!=contactTarget("minecraft:end_portal") &&
               NetherContact::hook(true)==0){stop.push_back(&NetherContact::unhook);netherHook=true;note("Travel | ready");}
@@ -450,7 +453,7 @@ class Plugin {
                 note("FIRE | ready");
             }else logger().error("Campfire contact handler unavailable");
         }
-        if((interactive || enabled(Feature::endPortalLava) || enabled(Feature::endPortalSand)) && !portalHook){
+        if((interactive || enabled(Feature::endPortalLava) || enabled(Feature::endPortalSand) || enabled(Feature::riderPortal)) && !portalHook){
             endTarget=contactTarget("minecraft:end_portal");
             if(endTarget && endTarget!=fireTarget && endTarget!=contactTarget("minecraft:air") &&
                EndContact::hook(true)==0){

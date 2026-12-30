@@ -43,5 +43,7 @@
   "shulkerNesting": false,
   "witherBreak": false,
   "witherHits": false,
-  "zeroLooting": false
+  "zeroLooting": false,
+  "detachedBlock": false,
+  "pistonRecovery": false
 }

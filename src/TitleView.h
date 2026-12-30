@@ -42,7 +42,7 @@ inline constexpr Group groups[]={
     {1,"交易与兑换",false,{Feature::D6,Feature::D7}},
     {1,"药箭与击杀",false,{Feature::A1,Feature::A2,Feature::F13,Feature::campfireXP}},
     {1,"红石与附魔书",false,{Feature::seaLantern,Feature::D3a,Feature::D4,Feature::D5}},
-    {1,"特殊装置与容器",true,{Feature::magicBedrock,Feature::pickleBedrock,Feature::magicWater,Feature::infiniteBlock,Feature::airBedrock,Feature::portalBlock,Feature::shulkerNesting}},
+    {1,"特殊装置与容器",true,{Feature::magicBedrock,Feature::pickleBedrock,Feature::magicWater,Feature::infiniteBlock,Feature::detachedBlock,Feature::pistonRecovery,Feature::airBedrock,Feature::portalBlock,Feature::shulkerNesting}},
     {1,"凋灵",true,{Feature::witherBreak,Feature::witherHits}},
 };
 struct ItemPos { int column=-1, index=-1, group=-1; };
@@ -183,7 +183,7 @@ inline constexpr std::string_view initials[]={
     "fwjstzdmjm","swqsccsm","swqsczym","dlsjh10kpk","dlsjjg10k",
     "dxsblnt","dclmczbh","hsgbszxf","jsdzzjhdbxzz","qybydsjy","qybdysj",
     "hlnscqsc","rgsg","ynjsjpzx","xbhsdd","scsyssh","hyfjsdh tnt",
-    "mdcsmss mdmss shuasha","hpcddsyfk","mfhqsfk","zymsfk cj choujiang","sysbssw"
+    "mdcsmss mdmss shuasha","hpcddsyfk","mfhqsfk","zymsfk cj choujiang","sysbssw","fkstflmn fl fenli","cchshht hsht ht piston"
 };
 static_assert(std::size(initials)==features.size());
 inline bool matches(int id,std::string_view query){
@@ -562,8 +562,8 @@ void draw(Layout const& l, State const& s, Paint& p,bool saved=false){
             "开末地门、折跃门刷沙，关折跃门刷方块。保留其余设置。",
             "开两种刷沙和折跃门抽奖。落沙走刷沙，从背包丢方块抽奖。",
             "开折跃门刷方块，关折跃门刷沙。末地门和其余设置不变。",
-            "只开普通与盛开的杜鹃花丛挤压，其余 42 项全部关闭。",
-            "还原打开本面板时的 44 项选择。"
+            "只开普通与盛开的杜鹃花丛挤压，其余 44 项全部关闭。",
+            "还原打开本面板时的 46 项选择。"
         };
         for(int i=SandProfile;i<=UndoProfile;++i){
             auto r=s.bounds(l,i);
@@ -648,9 +648,9 @@ void draw(Layout const& l, State const& s, Paint& p,bool saved=false){
     bool split=s.splitGate() && !s.profiles && !s.editing &&
         (hover==int(Feature::gatewaySand) || hover==int(Feature::gatewayBlocks) || hover==Save || hover==None);
     if(split)hint="折跃门两项已开启。落沙走刷沙，丢出的方块物品抽奖。";
-    if(hover==AllOn)hint="打开全部 44 项，含无限方块与破基岩。";
-    if(hover==AllOff)hint="关闭全部 44 项，已发生的世界变化不会回滚。";
-    if(hover==Reset)hint="开启常规 11 项，关闭 33 项可选功能。";
+    if(hover==AllOn)hint="打开全部 46 项，含无限方块与破基岩。";
+    if(hover==AllOff)hint="关闭全部 46 项，已发生的世界变化不会回滚。";
+    if(hover==Reset)hint="开启常规 11 项，关闭 35 项可选功能。";
     if(hover==Cancel||hover==Close)hint="放弃这次修改，返回开始界面。";
     if(s.error)hint="保存失败，请检查配置文件和写入权限后重试。";
     txt(l.map({16,354,382,20}),hint,s.error?0xff9b91:split?amber:0xdce3e4,.88f);

@@ -7,7 +7,14 @@
 #include <ll/api/event/player/PlayerDisconnectEvent.h>
 #endif
 #include <ll/api/event/world/ServerLevelTickEvent.h>
+#include <ll/api/command/CommandRegistrar.h>
+#include <mc/server/commands/ServerCommandOrigin.h>
+#include <ll/api/event/server/ServerStoppingEvent.h>
+#include <ll/api/service/Bedrock.h>
 #include <mc/world/level/Level.h>
+#include <mc/world/level/BlockTickingQueue.h>
+#include <set>
+#include <mc/world/level/dimension/DimensionArguments.h>
 #include <mc/world/level/ActorDimensionTransferRequest.h>
 #include <mc/deps/vanilla_components/StrictActorIDEntityContextPair.h>
 #include <mc/entity/components/VehicleComponent.h>
@@ -145,7 +152,7 @@ static bool settings(){
     fs::create_directories(settingsFile.parent_path());
     if(!upgradeFeatures(settingsFile))logger().warn("Read-only config, using in-memory defaults for missing options");
     loadFeatures(settingsFile);
-    logger().info("BedrockLegacy 0.5.10 | active mask "+std::to_string(activeFeatures.load()));
+    logger().info("BedrockLegacy 0.5.11 | active mask "+std::to_string(activeFeatures.load()));
     return true;
 }
 static std::string stringAt(Json::Value const& obj,char const* name){
@@ -205,6 +212,16 @@ static void patchActor(Json::Value& obj){
     }
 }
 using Names=std::unordered_set<std::string>;
+// Configure the dimension before its chunk storage and block sources are built.
+// Leave custom ranges, the Nether floor and vanilla terrain generation alone.
+LL_TYPE_INSTANCE_HOOK(NetherHeight,ll::memory::HookPriority::Normal,Dimension,&Dimension::$ctor,void*,DimensionArguments&& args){
+    auto& range=args.mHeightRange.get();
+    if(enabled(Feature::netherRoof) && int(args.mDimId.get())==1 && range.mMin==0 && range.mMax==128){
+        range.mMax=320;
+        note("Roof | Nether build limit Y=319");
+    }
+    return origin(std::move(args));
+}
 LL_TYPE_INSTANCE_HOOK(Definitions,ll::memory::HookPriority::Normal,ActorDefinitionGroup,
     &ActorDefinitionGroup::_loadActorDefinition,ActorDefinitionGroup::LoadActorResult,
     Level& l,PackLoadContext& ctx,std::string const& path,Json::Value& root,Names& ids,LogArea area){
@@ -397,6 +414,7 @@ LL_TYPE_INSTANCE_HOOK(ActorTick,ll::memory::HookPriority::Normal,Actor,&Actor::t
 
 #include "Arrows.h"
 static Block const* lookup(char const* n);
+static void portalTicket(Level&,int,BlockPos);
 #include "Machines.h"
 #include "Nesting.h"
 #ifdef LEGACY_BOX_LAB
@@ -409,6 +427,7 @@ static Block const* lookup(char const* n) {
 #include "Legacy5.h"
 #include "Gameplay.h"
 #include "Loot.h"
+#include "Weak.h"
 #include "Travel.h"
 #include "Trees.h"
 #ifdef LEGACY_GAME_LAB
@@ -423,7 +442,7 @@ class Plugin {
     // Drain its state changes before detaching hooks or clearing world data.
     std::recursive_mutex eventGuard;
     bool acceptingEvents=false;
-    ll::event::ListenerPtr tick,disconnect;
+    ll::event::ListenerPtr tick,disconnect,stopping;
     std::vector<bool(*)(bool)> stop;
     Level const* current=nullptr;
 #ifdef LL_PLAT_C
@@ -482,14 +501,23 @@ class Plugin {
         else if(enabled(Feature::seaLantern))note("Sea lantern | circuit check enabled");
     }
 public:
-    bool loaded=false;
+    bool loaded=false,roofLoaded=false;
     bool load(){
         try{if(!settings())return false;
             if(interactive||enabled(Feature::D6)||enabled(Feature::D7)||enabled(Feature::D1)||enabled(Feature::S7)){if(Definitions::hook(true)!=0)return false;loaded=true;}
+            if(interactive||enabled(Feature::netherRoof)){
+                if(NetherHeight::hook(true)!=0){unload();return false;}
+                roofLoaded=true;
+            }
             return true;
         }catch(std::exception const& err){logger().error(std::string(err.what()));return false;}
     }
-    bool unload(){if(loaded)Definitions::unhook(true);loaded=false;return true;}
+    bool unload(){
+        if(roofLoaded)NetherHeight::unhook(true);
+        if(loaded)Definitions::unhook(true);
+        roofLoaded=loaded=false;
+        return true;
+    }
     bool enable(){
         try{
             stop.reserve(44);
@@ -515,8 +543,9 @@ public:
             INSTALL(FastDeath,enabled(Feature::instantDeath));
             INSTALL(BookLevel,enabled(Feature::D4));
             INSTALL(ItemUse,enabled(Feature::gatewayBlocks)||enabled(Feature::D5)||enabled(Feature::pickleBedrock));
-            INSTALL(GateTransfer,enabled(Feature::gatewayBlocks));
+            INSTALL(GateTransfer,enabled(Feature::gatewayBlocks)||enabled(Feature::javaWeakLoading));
             INSTALL(ActorTick,enabled(Feature::D1)||enabled(Feature::riderGateway)||enabled(Feature::riderPortal)||enabled(Feature::campfireXP)||enabled(Feature::D6)||enabled(Feature::witherBreak)||enabled(Feature::witherHits));
+            INSTALL(LazyTransfer,enabled(Feature::javaWeakLoading));
             INSTALL(ShotPortal,enabled(Feature::projectilePortal));
 
 
@@ -526,7 +555,21 @@ public:
             tick=ll::event::EventBus::getInstance().emplaceListener<ll::event::ServerLevelTickEvent>([this](auto& e){
                 std::lock_guard lock(eventGuard);
                 if(!acceptingEvents || e.level().getLevelStorage().isShuttingDown())return;
-                if(current==&e.level() && !crossings.empty())finishRides(e.level());
+                auto& world=e.level();
+                auto now=world.getCurrentTick().tickID;
+                if(current!=&world || now<lastAreaTick || ticketWorld!=world.getLevelStorage().getFullPath().value){
+                    restoreAreas(world);
+                    loadRideLinks(world.getLevelStorage());
+                }
+                lastAreaTick=now;
+                if(!crossings.empty())finishRides(world);
+                bool weak=enabled(Feature::javaWeakLoading);
+                if(weak || !tickets.empty()){
+                    std::set<LazyKey> cells;
+                    if(weak)pearlStep(world);
+                    areaStep(world,cells);
+                    if(weak)tickLazy(world,cells);
+                }
                 if(!pinning.empty() && current==&e.level())shellTick(e.level());
                 if(enabled(Feature::gatewayBlocks)||enabled(Feature::gatewaySand)||enabled(Feature::endPortalSand))gatewayStep(e.level());
                 if(!bellMoves.empty())bellStep(e.level());
@@ -536,7 +579,6 @@ public:
                 inspectLabBoxes(e.level());
 #endif
                 if(current!=&e.level()){
-                    loadRideLinks(e.level().getLevelStorage());
                     pinning.clear();splashes.clear();bellMoves.clear();blocks();current=&e.level();riverHerds(e.level());
                     if(interactive || treeOptions()){
                         treeBindings(e.level());
@@ -564,6 +606,15 @@ public:
             }
 #endif
             if(!tick)throw std::runtime_error("could not register server tick");
+            stopping=ll::event::EventBus::getInstance().emplaceListener<ll::event::ServerStoppingEvent>([this](auto&){
+                std::lock_guard lock(eventGuard);
+                auto world=ll::service::getLevel();
+                if(acceptingEvents && world && current==&*world && !tickets.empty() && !world->getLevelStorage().isShuttingDown()){
+                    std::set<LazyKey> unused;
+                    areaStep(*world,unused,true);
+                }
+                current=nullptr;
+            });
 #ifdef LL_PLAT_C
             if(!menu.start())throw std::runtime_error("could not register title menu");
 #endif
@@ -581,10 +632,11 @@ public:
 #ifdef LL_PLAT_C
         menu.stop();
 #endif
+        if(stopping){ll::event::EventBus::getInstance().removeListener(stopping);stopping.reset();}
         if(disconnect){ll::event::EventBus::getInstance().removeListener(disconnect);disconnect.reset();}
         if(tick){ll::event::EventBus::getInstance().removeListener(tick);tick.reset();}
         while(!stop.empty()){stop.back()(true);stop.pop_back();}
-        crossings.clear();pinning.clear();splashes.clear();netherHook=false;trees.clear();treeHook=false;resetGateQueues();resetAir();bellMoves.clear();fireHook=false;portalHook=false;
+        tickets.clear();ticketWorld.clear();crossings.clear();pinning.clear();splashes.clear();netherHook=false;trees.clear();treeHook=false;resetGateQueues();resetAir();bellMoves.clear();fireHook=false;portalHook=false;
         sea=nullptr;beacon=nullptr;plain=nullptr;bloom=nullptr;current=nullptr;
         return true;
     }

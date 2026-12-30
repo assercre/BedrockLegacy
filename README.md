@@ -1,8 +1,8 @@
 # BedrockLegacy · 基岩版生电与机制修复
 
-为 **Windows x64 基岩版 26.60 + LeviLamina** 提供 46 个独立开关。用杜鹃花丛搭刷怪塔，让潜影贝顶起药水箭，或让沙子穿过末地门后继续下落。单人世界和专用服务器都可以按装置选用。
+为 **Windows x64 基岩版 26.60 + LeviLamina** 提供 48 个独立开关。用杜鹃花丛搭刷怪塔，让潜影贝顶起药水箭，或让沙子穿过末地门后继续下落。单人世界和专用服务器都可以按装置选用。
 
-**[下载 0.5.10 Beta 1](https://github.com/assercre/BedrockLegacy/releases/tag/v0.5.10-beta.1)** · [使用指南](GUIDE.md) · [装置图解](装置核对.md) · [测试记录](验证记录.md) · [反馈 Bug](https://github.com/assercre/BedrockLegacy/issues/new?template=bug.yml) · [许愿旧特性](https://github.com/assercre/BedrockLegacy/issues/new?template=feature.yml)
+**[下载页](https://github.com/assercre/BedrockLegacy/releases)** · [使用指南](GUIDE.md) · [装置图解](装置核对.md) · [测试记录](验证记录.md) · [反馈 Bug](https://github.com/assercre/BedrockLegacy/issues/new?template=bug.yml) · [许愿旧特性](https://github.com/assercre/BedrockLegacy/issues/new?template=feature.yml)
 
 ## 特性恢复 · 39 项
 
@@ -21,7 +21,7 @@
 
 | 栏目 | 功能 |
 | --- | --- |
-| **本体修改** · 2 | 缩短普通生物死亡动画，让敌对生物对其他实体造成的伤害也随难度变化。 |
+| **本体修改** · 4 | 玩家模拟范围外一圈可继续运转漏斗和流水，传送门与末影珍珠可短时加载区块。下界顶层可以建造到 Y=319。 缩短普通生物死亡动画，让敌对生物对其他实体造成的伤害也随难度变化。 |
 | **问题修复** · 5 | 进末地门前结算岩浆伤害，基础掉落为零时仍计算抢夺。树场可分别保护大橡树下的泥土、大丛林木侧枝路径上的方块，并修正红树根部生长。 |
 
 <details>
@@ -43,8 +43,8 @@
 
 | 使用场景 | 下载页选包 | 如何启用 |
 | --- | --- | --- |
-| 单人或本机主持联机 | [client](https://github.com/assercre/BedrockLegacy/releases/tag/v0.5.10-beta.1) · 游戏 1.26.60.5 / LeviLamina 26.60.14 | 开始界面按 **F7** → 额外设置 → 保存并返回，再进入世界。本机主持的世界共用配置。 |
-| Windows 专用服 | [server](https://github.com/assercre/BedrockLegacy/releases/tag/v0.5.10-beta.1) · BDS 1.26.60.6 / LeviLamina 26.60.7 | 首次启动后停服，编辑 `mods/BedrockLegacy/config/config.json`，保存并重启。 |
+| 单人或本机主持联机 | [client](https://github.com/assercre/BedrockLegacy/releases) · 游戏 1.26.60.5 / LeviLamina 26.60.14 | 开始界面按 **F7** → 额外设置 → 保存并返回，再进入世界。本机主持的世界共用配置。 |
+| Windows 专用服 | [server](https://github.com/assercre/BedrockLegacy/releases) · BDS 1.26.60.6 / LeviLamina 26.60.7 | 首次启动后停服，编辑 `mods/BedrockLegacy/config/config.json`，保存并重启。 |
 
 > **请先用存档副本试机。** 营火默认会烧毁矿车。折跃门刷沙和刷方块同开时，下落的沙和红沙走刷沙路线，丢出的方块物品会投入抽奖。海泡菜可替换容器，使用前请清空物品。
 

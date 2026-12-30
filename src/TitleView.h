@@ -64,7 +64,8 @@ inline constexpr auto columnRows=[]{
 constexpr int perColumn=std::max(columnRows[0],columnRows[1]), maxScroll=perColumn-windowRows;
 constexpr int firstRow(int col,int first){return std::min(first,columnRows[col]-windowRows);}
 constexpr int pageOf(int id){
-    if(id==int(Feature::instantDeath) || id==int(Feature::hostileScaling))return TabGameplay;
+    if(id==int(Feature::instantDeath) || id==int(Feature::hostileScaling) ||
+       id==int(Feature::javaWeakLoading) || id==int(Feature::netherRoof))return TabGameplay;
     if(id==int(Feature::endPortalLava) || id==int(Feature::zeroLooting) ||
        id==int(Feature::oakDirt) || id==int(Feature::jungleBranch) || id==int(Feature::mangroveRoot))return TabFix;
     return TabRestore;
@@ -147,7 +148,8 @@ struct Layout {
                 if(!visible(id,TabRestore,first))return {};
                 return map({10.f+193*positions[id].column,listRows[first][id].y,187,18});
             }
-            int index=id>=27?id-25:id>=19?id-19:id-17;
+            int index=0;
+            for(int j=0;j<id;++j)if(pageOf(j)==pageOf(id))++index;
             return map({10.f,76.f+52*index,392,46});
         }
         switch(id){
@@ -183,7 +185,8 @@ inline constexpr std::string_view initials[]={
     "fwjstzdmjm","swqsccsm","swqsczym","dlsjh10kpk","dlsjjg10k",
     "dxsblnt","dclmczbh","hsgbszxf","jsdzzjhdbxzz","qybydsjy","qybdysj",
     "hlnscqsc","rgsg","ynjsjpzx","xbhsdd","scsyssh","hyfjsdh tnt",
-    "mdcsmss mdmss shuasha","hpcddsyfk","mfhqsfk","zymsfk cj choujiang","sysbssw","fkstflmn fl fenli","cchshht hsht ht piston"
+    "mdcsmss mdmss shuasha","hpcddsyfk","mfhqsfk","zymsfk cj choujiang","sysbssw","fkstflmn fl fenli","cchshht hsht ht piston",
+    "java qkrjz rjz ruojiazai lazy chunk","xjjydc jz dysc nether roof"
 };
 static_assert(std::size(initials)==features.size());
 inline bool matches(int id,std::string_view query){
@@ -563,7 +566,7 @@ void draw(Layout const& l, State const& s, Paint& p,bool saved=false){
             "开两种刷沙和折跃门抽奖。落沙走刷沙，从背包丢方块抽奖。",
             "开折跃门刷方块，关折跃门刷沙。末地门和其余设置不变。",
             "只开普通与盛开的杜鹃花丛挤压，其余 44 项全部关闭。",
-            "还原打开本面板时的 46 项选择。"
+            "还原打开本面板时的 48 项选择。"
         };
         for(int i=SandProfile;i<=UndoProfile;++i){
             auto r=s.bounds(l,i);
@@ -623,11 +626,10 @@ void draw(Layout const& l, State const& s, Paint& p,bool saved=false){
         slab({knob,sw.y+l.k,11*l.k,8*l.k},white);
     }
     if(!s.profiles && !s.filtered() && s.page==TabGameplay){
-        box({10,185,392,83},0x303537);
-        txt(l.map({18,191,378,16}),"基础伤害为 6 点时",green,.92f);
-        txt(l.map({18,209,378,16}),"简单 4 点     普通 6 点     困难 9 点",white,.92f);
-        txt(l.map({18,227,378,16}),"按攻击来源计算，护甲、抗性和免疫仍由游戏结算。",0xc5d0d2,.84f);
-        txt(l.map({18,245,378,16}),"尸体清除不影响玩家、末影龙和凋灵的死亡流程。",0xc5d0d2,.84f);
+        box({10,286,392,62},0x303537);
+        txt(l.map({18,291,378,16}),"基础伤害为 6 点时",green,.92f);
+        txt(l.map({18,309,378,16}),"简单 4 点     普通 6 点     困难 9 点",white,.92f);
+        txt(l.map({18,327,378,16}),"按攻击来源计算，护甲、抗性和免疫仍由游戏结算。",0xc5d0d2,.84f);
     }else if(!s.profiles && !s.filtered() && s.page==TabFix){
         txt(l.map({16,332,380,17}),"五个修复可独立启用。建议先用世界副本测试树场。",0xc5d0d2,.85f);
     }
@@ -648,8 +650,8 @@ void draw(Layout const& l, State const& s, Paint& p,bool saved=false){
     bool split=s.splitGate() && !s.profiles && !s.editing &&
         (hover==int(Feature::gatewaySand) || hover==int(Feature::gatewayBlocks) || hover==Save || hover==None);
     if(split)hint="折跃门两项已开启。落沙走刷沙，丢出的方块物品抽奖。";
-    if(hover==AllOn)hint="打开全部 46 项，含无限方块与破基岩。";
-    if(hover==AllOff)hint="关闭全部 46 项，已发生的世界变化不会回滚。";
+    if(hover==AllOn)hint="打开全部 48 项，含无限方块与破基岩。";
+    if(hover==AllOff)hint="关闭全部 48 项，已发生的世界变化不会回滚。";
     if(hover==Reset)hint="开启常规 11 项，关闭 35 项可选功能。";
     if(hover==Cancel||hover==Close)hint="放弃这次修改，返回开始界面。";
     if(s.error)hint="保存失败，请检查配置文件和写入权限后重试。";

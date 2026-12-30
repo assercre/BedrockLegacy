@@ -45,5 +45,7 @@
   "witherHits": false,
   "zeroLooting": false,
   "detachedBlock": false,
-  "pistonRecovery": false
+  "pistonRecovery": false,
+  "javaWeakLoading": false,
+  "netherRoof": false
 }

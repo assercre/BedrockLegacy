@@ -162,7 +162,7 @@ static void filterStress(){
     assert(s.back());s.back();s.keyboard=false;s.hover=Save;
     Recording gatePaint;draw(layout,s,gatePaint);
     assert(gatePaint.display.dump().find("落沙走刷沙，丢出的方块物品抽奖")!=std::string::npos);
-    std::cout<<"PASS filters: all 46 keys, 81 screen sizes, 65536 preset masks and 500000 input events.\n";
+    std::cout<<"PASS filters: all 48 keys, 81 screen sizes, 65536 preset masks and 500000 input events.\n";
 }
 int main(){
     filterStress();
@@ -202,7 +202,7 @@ int main(){
                                a.y+a.h<=b.y+.001f || b.y+b.h<=a.y+.001f);
                     }
                 }
-                assert(items==(page==TabRestore?2*windowRows:page==TabFix?5:2));
+                assert(items==(page==TabRestore?2*windowRows:page==TabFix?5:4));
                 if(page==TabRestore){
                     State model;model.begin(defaults);model.scrollTo(first);
                     auto bar=l.control(Scroll);
@@ -317,7 +317,7 @@ int main(){
         s.begin(defaults);s.activate(page,write);
         int current=s.focus,visits=0;
         do{s.step(1);assert(visible(s.focus,page,s.first));++visits;}while(s.focus!=current && visits<=Close);
-        assert(visits==(page==TabRestore?50:page==TabFix?16:13));
+        assert(visits==(page==TabRestore?50:page==TabFix?16:15));
     }
     // Scrolling must not move the user's edits or leave an invisible target armed.
     s.begin(defaults);
@@ -412,5 +412,5 @@ int main(){
     try{saveFeatures(path,0);assert(false);}catch(...){}
     assert(activeFeatures.load()==safe && fs::file_size(path)==1);
     fs::remove(path);
-    std::cout<<"PASS title menu: "<<grids<<" layouts, 10 scroll positions, wheel, drag, 2097152 masks, 46 save/reload cycles, keyboard, cancel, defaults and write errors.\n";
+    std::cout<<"PASS title menu: "<<grids<<" layouts, 10 scroll positions, wheel, drag, 2097152 masks, 48 save/reload cycles, keyboard, cancel, defaults and write errors.\n";
 }

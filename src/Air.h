@@ -175,6 +175,9 @@ static void oneShot(BlockSource& r,BlockPos const& out,BlockPos const& drop,Feat
         Vec3 pos(drop.x+.5f,drop.y+1.25f,drop.z+.5f);
         auto* entity=r.getLevel().getSpawner().spawnItem(r,item,nullptr,pos,10);
         if(!entity){note("Air | portal drop failed");return;}
+        // A random horizontal toss can clear the piston on a suspended rig.
+        // Keep gravity, pickup delay and any subsequent movement by the world.
+        entity->lerpMotion(Vec3(0.f,0.f,0.f));
         if(r.getBlock(out).getTypeName()!="minecraft:portal" ||
            !r.setBlockAndRetainCompatibleBlockActor(out,*air,3)){
             entity->remove();return;

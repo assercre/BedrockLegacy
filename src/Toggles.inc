@@ -45,3 +45,5 @@ FEATURE(gatewayBlocks, false, "折跃门刷方块", "主岛丢方块物品，重
 FEATURE(immortalMob, false, "双药水不死生物", "1 点生命的非玩家生物同刻受到瞬间治疗和伤害。普通攻击不致死，再受致命魔法可击杀。")
 FEATURE(detachedBlock, false, "方块实体分离模拟", "配合移动空气装置。推到位后可拆样本，拆黏液块停机。仅开门方块获取时可延迟点火。")
 FEATURE(pistonRecovery, false, "拆除活塞后回填", "配合无限方块。新装置拆掉原活塞才出料，放回暂停。要拆样本请同时开启分离模拟。")
+FEATURE(javaWeakLoading, false, "Java 式区块弱加载", "弱加载区继续处理计划刻和方块实体，不主动推进生物或随机刻。")
+FEATURE(netherRoof, false, "下界基岩顶层建造", "允许在下界顶层建造至 Y=319。请先备份世界，关闭前移走高层建筑。")

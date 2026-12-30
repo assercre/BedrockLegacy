@@ -258,6 +258,16 @@
                 "key": "hostileScaling",
                 "label": "敌对生物伤害随难度变化",
                 "description": "敌对攻击、箭、尖牙、凋灵之首和火球对各类实体按难度结算。"
+              },
+              {
+                "key": "javaWeakLoading",
+                "label": "Java 式区块弱加载",
+                "description": "弱加载区继续处理计划刻和方块实体，不主动推进生物或随机刻。"
+              },
+              {
+                "key": "netherRoof",
+                "label": "下界基岩顶层建造",
+                "description": "允许在下界顶层建造至 Y=319。请先备份世界，关闭前移走高层建筑。"
               }
             ]
           },

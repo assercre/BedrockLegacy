@@ -188,6 +188,20 @@ LL_TYPE_INSTANCE_HOOK(GateTransfer,ll::memory::HookPriority::Normal,Actor,&Actor
     if(cause==0 && source==1 && !velocity){
         const Mask flags=activeFeatures.load(std::memory_order_relaxed);
         if(has(flags,Feature::gatewayBlocks) && gateTransfer(this,pos,flags))return;
+        if(has(flags,Feature::javaWeakLoading) && !isClientSide() && !mRemoved){
+            auto& region=getDimension().getBlockSourceFromMainChunkSource();
+            BlockPos at(getPosition());
+            // Match the entry before vanilla teleports or removes the actor.
+            for(int dx=-1;dx<=1;++dx)for(int dz=-1;dz<=1;++dz)for(int dy=-2;dy<=1;++dy){
+                auto* b=region.getBlockEntity({at.x+dx,at.y+dy,at.z+dz});
+                if(!b || b->getType()!=BlockActorType::EndGateway)continue;
+                auto& gate=*static_cast<EndGatewayBlockActor*>(b);
+                auto q=gate.mExitPortal.get();
+                if(!pairedGate(gate) || std::abs(pos.x-q.x)>32 || std::abs(pos.z-q.z)>32)continue;
+                portalTicket(getLevel(),int(getDimensionId()),BlockPos(pos));
+                return origin(pos,ride,cause,source,velocity);
+            }
+        }
     }
     origin(pos,ride,cause,source,velocity);
 }

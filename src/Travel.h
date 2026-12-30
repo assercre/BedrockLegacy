@@ -61,7 +61,7 @@ static std::optional<BlockPos> buildPortalAt(BlockSource& region,BlockPos anchor
     if(enabled(Feature::diagnostics))note("Travel | built "+coords(q));
     return q;
 }
-static std::optional<Vec3> gateExit(Actor& a,bool allowCold=false){
+static std::optional<Vec3> gateExit(Actor& a,bool allowCold=false,bool create=true){
     auto& level=a.getLevel();
     int from=int(a.getDimensionId());
     if(from!=0 && from!=1)return {};
@@ -86,7 +86,7 @@ static std::optional<Vec3> gateExit(Actor& a,bool allowCold=false){
         axisX=int(rec.mXInc);axisZ=int(rec.mZInc);
         match=q;best=dx*dx+dy*dy+dz*dz;
     }
-    if(!match && enabled(Feature::entityPortal))match=buildPortalAt(region,anchor);
+    if(!match && create && enabled(Feature::entityPortal))match=buildPortalAt(region,anchor);
     if(!match)return {};
     auto q=*match;
     float x=q.x+.5f,z=q.z+.5f;
@@ -99,6 +99,45 @@ static std::optional<Vec3> gateExit(Actor& a,bool allowCold=false){
     }else if(region.getBlock({q.x+1,q.y,q.z}).getTypeName()=="minecraft:portal")x+=.5f;
     else if(region.getBlock({q.x,q.y,q.z+1}).getTypeName()=="minecraft:portal")z+=.5f;
     return Vec3(x,q.y+.05f,z);
+}
+// Only real portal transfers issue the 300 tick area. Do not let
+// arbitrary cross-dimension teleports or merely standing in a portal refresh it.
+LL_TYPE_INSTANCE_HOOK(LazyTransfer,ll::memory::HookPriority::Normal,Level,&Level::$entityChangeDimension,void,
+                      Actor& a,ActorDimensionTransferRequest const& request){
+    if(!enabled(Feature::javaWeakLoading) || isClientSide() || a.mRemoved)return origin(a,request);
+    int d=int(a.getDimensionId()),to=int(request.mToId.get());
+    if(!rideDimensions(d,to))return origin(a,request);
+    bool end=d==2 || to==2;
+    auto const& box=a.getAABB();
+    auto lo=BlockPos(box.min),hi=BlockPos(box.max);
+    auto& r=a.getDimension().getBlockSourceFromMainChunkSource();
+    bool portal=false;
+    for(int x=lo.x;x<=hi.x && x<=lo.x+4 && !portal;++x)
+    for(int z=lo.z;z<=hi.z && z<=lo.z+4 && !portal;++z)
+    for(int y=lo.y;y<=hi.y && y<=lo.y+4;++y)
+        if(r.getBlock({x,y,z}).getTypeName()==(end?"minecraft:end_portal":"minecraft:portal")){portal=true;break;}
+    if(!portal)return origin(a,request);
+    auto id=a.getOrCreateUniqueID();
+    std::optional<Vec3> dest;
+    if(end){
+        dest=request.mExplicitTarget.get();
+        if(!dest)if(auto dim=getDimension(to).lock())dest=Vec3(dim->getSpawnPos());
+    }else dest=gateExit(a,true,false);
+    origin(a,request);
+    auto* landed=fetchEntity(id,false);
+    if(landed && int(landed->getDimensionId())!=to)return;
+    if(landed)dest=landed->getPosition();
+    if(dest)portalTicket(*this,to,BlockPos(*dest));
+}
+static void pearlStep(Level& level){
+    for(auto* a:level.getRuntimeActorList()){
+        if(!a || a->mRemoved || !a->isType(ActorType::Enderpearl))continue;
+        auto pos=BlockPos(a->getPosition());
+        int d=int(a->getDimensionId());
+        auto it=tickets.find({d,pos.x>>4,pos.z>>4});
+        if(it==tickets.end() || it->second.until<=level.getCurrentTick().tickID+1)
+            requestArea(level,d,pos,0,40,true);
+    }
 }
 static uintptr_t netherTarget=0;
 LL_TYPE_INSTANCE_HOOK(NetherContact,ll::memory::HookPriority::Normal,BlockType,netherTarget,void,
@@ -152,6 +191,7 @@ static bool rideGateway(Actor& m,BlockSource& r,BlockPos pos){
         Vec3 landing(dest.x+.5f,y+.05f,dest.z+.5f);
         g.mTeleportCooldown=40;
         m.teleportTo(landing,false,0,0,true);
+        if(enabled(Feature::javaWeakLoading))portalTicket(m.getLevel(),int(m.getDimensionId()),BlockPos(landing));
         if(rider->getVehicle()==&m)m.positionPassenger(*rider);
         if(enabled(Feature::diagnostics))note("Travel | gateway "+coords(pos)+" to "+coords(BlockPos(landing))+" riding="+std::to_string(rider->getVehicle()==&m));
         return true;
@@ -164,6 +204,7 @@ struct Crossing {
     int source,target;
     unsigned retry=0;
     bool sleeping=false;
+    bool wakeRequested=false;
 };
 static std::map<ActorUniqueID,Crossing> crossings;
 // A cross-dimension transfer to an unloaded portal serializes both actors.
@@ -293,6 +334,13 @@ static void finishRides(Level& level){
             if(wait && q.source!=2 && q.target!=2){
                 auto d=level.getDimension(q.target).lock();
                 if(d && exitSimulated(d->getBlockSourceFromMainChunkSource(),q.door))wait=false;
+                else if(!q.wakeRequested){
+                    // A short, shared load gives serialized riders a chance to
+                    // rebind even with nobody in the destination dimension.
+                    bool java=enabled(Feature::javaWeakLoading);
+                    requestArea(level,q.target,q.door,java?1:0,java?300:80,java);
+                    q.wakeRequested=true;
+                }
             }
             if(wait || ++q.retry<=100){++it;continue;}
         }else if(!linkAtExit(q,*m,*p)){++it;continue;}
